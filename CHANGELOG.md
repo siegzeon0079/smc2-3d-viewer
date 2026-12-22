@@ -4,6 +4,16 @@ All notable changes to `smc2-3d-viewer` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] - V2b
+
+### Added
+- **`.hulobj` Convex-Hull Decoder (`src/hulobj_parser.js`):** Clean-room binary Protocol Buffers parser decoding `f1 -> f1 -> f10 -> repeated f1 (HullMesh)` with proto3 default-zero omission, plus `buildHulobjGroup()` for wireframe hull visualization.
+- **Hull Proxy Collision (`src/collision.js`, `src/viewer.js`, `index.html`):** Support for toggling `.hulobj` convex-hull wireframe visibility and running pairwise BVH collision checks against decoded hull proxies when available.
+- **Inline Blob Web Worker `.obj` Parser (`src/obj_worker.js`):** Off-main-thread Wavefront `.obj` scanning using a pooled inline Blob Web Worker (compatible with single-file `file://` builds) with transferable `Float32Array` buffers and clean synchronous fallback in Node/Vitest or for small payloads.
+- **V2b Synthetic Unit Tests (`tests/hulobj_parser.test.js`, `tests/obj_worker.test.js`):** Synthetic Vitest suites covering protobuf `.hulobj` decoding and async `.obj` worker fallback.
+- **Batch Smoke-Test CLI (`scripts/batch_smoke_test.mjs`):** Read-only directory runner that unzips `.smc2`/`.zip` archives, parses models, primitives, `.obj`, `.mtl`, and `.hulobj` assets, and prints a Markdown summary table.
+- **`CustomMechanics` & `.FileDetails/` Support (`src/smc2_parser.js`, `src/viewer.js`):** Added `parseCustomMechanicsXml()` and `.FileDetails/` CAD asset discovery so `CustomMechanics` `.smc2` packages load their `.obj`/`.mtl`/`.hulobj` meshes, apply SOAP `<Offset>` transforms, and display clean `<ItemKey>` part names.
+
 ## [Unreleased] - V2a
 
 ### Added

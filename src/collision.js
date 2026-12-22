@@ -37,7 +37,7 @@ export function collectOwnMeshes(rootObj, excludedRoots) {
     if (node !== rootObj && excludedRoots && excludedRoots.has(node)) {
       return;
     }
-    if (node.userData && node.userData.isPivotHelper) {
+    if (node.userData && (node.userData.isPivotHelper || node.userData.isHullHelper)) {
       return;
     }
     if (node.isMesh && node.geometry && node.geometry.attributes && node.geometry.attributes.position) {
@@ -77,11 +77,11 @@ export function ensureBoundsTree(geometry) {
  * @param {THREE.Box3} targetBox
  * @returns {boolean} True if non-empty
  */
-function computeBodyWorldBox(meshes, targetBox) {
+function computeBodyWorldBox(meshes, targetBox, ignoreMeshVisibility = false) {
   targetBox.makeEmpty();
   for (let i = 0; i < meshes.length; i++) {
     const m = meshes[i];
-    if (!isObjectVisible(m)) continue;
+    if (!ignoreMeshVisibility && !isObjectVisible(m)) continue;
     if (!m.geometry.boundingBox) {
       m.geometry.computeBoundingBox();
     }
@@ -99,8 +99,8 @@ function computeBodyWorldBox(meshes, targetBox) {
  * @param {THREE.Mesh} meshB
  * @returns {boolean}
  */
-export function meshesIntersect(meshA, meshB) {
-  if (!isObjectVisible(meshA) || !isObjectVisible(meshB)) return false;
+export function meshesIntersect(meshA, meshB, ignoreVisA = false, ignoreVisB = false) {
+  if ((!ignoreVisA && !isObjectVisible(meshA)) || (!ignoreVisB && !isObjectVisible(meshB))) return false;
 
   const geoA = meshA.geometry;
   const geoB = meshB.geometry;
@@ -134,7 +134,7 @@ export function meshesIntersect(meshA, meshB) {
  */
 export function shouldCheckPair(bodyA, bodyB, options = {}) {
   if (!bodyA || !bodyB || bodyA.id === bodyB.id) return false;
-  if (bodyA.meshes.length === 0 || bodyB.meshes.length === 0) return false;
+  if (bodyA.collisionMeshes.length === 0 || bodyB.collisionMeshes.length === 0) return false;
   if (!isObjectVisible(bodyA.obj) || !isObjectVisible(bodyB.obj)) return false;
 
   const ignoreAdjacent = options.ignoreAdjacent !== false;
@@ -224,15 +224,21 @@ export class CollisionManager {
 
     this.bodies = list
       .filter((d) => d && d.obj)
-      .map((d) => ({
-        id: d.id,
-        label: d.label || d.id,
-        groupId: d.groupId || "scene",
-        parentBodyId: d.parentBodyId || null,
-        obj: d.obj,
-        meshes: collectOwnMeshes(d.obj, excludedRoots),
-        box: new THREE.Box3()
-      }));
+      .map((d) => {
+        const visualMeshes = collectOwnMeshes(d.obj, excludedRoots);
+        const hasCustomProxy = Array.isArray(d.collisionMeshes) && d.collisionMeshes.length > 0;
+        return {
+          id: d.id,
+          label: d.label || d.id,
+          groupId: d.groupId || "scene",
+          parentBodyId: d.parentBodyId || null,
+          obj: d.obj,
+          meshes: visualMeshes,
+          collisionMeshes: hasCustomProxy ? d.collisionMeshes : visualMeshes,
+          hasCustomProxy,
+          box: new THREE.Box3()
+        };
+      });
   }
 
   /**
@@ -259,11 +265,11 @@ export class CollisionManager {
 
     for (let i = 0; i < this.bodies.length; i++) {
       const body = this.bodies[i];
-      if (body.meshes.length === 0 || !isObjectVisible(body.obj)) continue;
+      if (body.collisionMeshes.length === 0 || !isObjectVisible(body.obj)) continue;
       if (updateMatrices) {
         body.obj.updateWorldMatrix(true, true);
       }
-      if (computeBodyWorldBox(body.meshes, body.box)) {
+      if (computeBodyWorldBox(body.collisionMeshes, body.box, body.hasCustomProxy)) {
         valid.push(body);
       }
     }
@@ -277,9 +283,16 @@ export class CollisionManager {
         if (!a.box.intersectsBox(b.box)) continue;
 
         let collided = false;
-        for (let ma = 0; ma < a.meshes.length && !collided; ma++) {
-          for (let mb = 0; mb < b.meshes.length && !collided; mb++) {
-            if (meshesIntersect(a.meshes[ma], b.meshes[mb])) {
+        for (let ma = 0; ma < a.collisionMeshes.length && !collided; ma++) {
+          for (let mb = 0; mb < b.collisionMeshes.length && !collided; mb++) {
+            if (
+              meshesIntersect(
+                a.collisionMeshes[ma],
+                b.collisionMeshes[mb],
+                a.hasCustomProxy,
+                b.hasCustomProxy
+              )
+            ) {
               collided = true;
             }
           }

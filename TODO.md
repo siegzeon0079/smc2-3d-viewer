@@ -18,4 +18,4 @@
 ## V2 — Post-MVP Enhancements
 
 - [x] **V2a — Pairwise BVH geometric collision detection:** Pairwise `Box3` broadphase + lazy `MeshBVH` interference detection (`src/collision.js`), non-destructive red collision highlighting, HUD alert pill, ignore-adjacent-links filter, Stop Sweep on Collision wiring, synthetic unit tests (`tests/collision.test.js`), and documentation updates.
-- [ ] **V2b — Optional `.hulobj` convex-hull decoding**
+- [x] **V2b — Optional `.hulobj` convex-hull decoding & Web Worker `.obj` parsing:** Binary protobuf `.hulobj` decoder (`src/hulobj_parser.js`), hull wireframe & proxy collision integration (`src/collision.js`, `src/viewer.js`, `index.html`), pooled inline Blob Web Worker `.obj` scanner (`src/obj_worker.js`), synthetic tests (`tests/hulobj_parser.test.js`, `tests/obj_worker.test.js`), batch smoke-test CLI (`scripts/batch_smoke_test.mjs`), and documentation updates.

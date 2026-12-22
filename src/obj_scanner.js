@@ -228,8 +228,8 @@ export function scanObjBytes(bytes) {
   return { groups, triCount, vertCount: verts.length / 3 };
 }
 
-export function buildObjGroup(bytes, mtlMap, fallbackColorHex = 0x94a3b8) {
-  const { groups, triCount, vertCount } = scanObjBytes(bytes);
+export function buildObjGroupFromScan(scanResult, mtlMap, fallbackColorHex = 0x94a3b8) {
+  const { groups, triCount, vertCount } = scanResult;
   const root = new THREE.Group();
   for (const [matName, g] of groups.entries()) {
     const geo = new THREE.BufferGeometry();
@@ -255,4 +255,8 @@ export function buildObjGroup(bytes, mtlMap, fallbackColorHex = 0x94a3b8) {
     root.add(new THREE.Mesh(geo, mat));
   }
   return { group: root, triCount, vertCount };
+}
+
+export function buildObjGroup(bytes, mtlMap, fallbackColorHex = 0x94a3b8) {
+  return buildObjGroupFromScan(scanObjBytes(bytes), mtlMap, fallbackColorHex);
 }

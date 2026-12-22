@@ -106,7 +106,10 @@
             <label class="chk-pill"><input id="chkCollision" type="checkbox" checked /> Detect Hits</label>
             <label class="chk-pill"><input id="chkStopOnCollision" type="checkbox" checked /> Stop Sweep</label>
           </div>
-          <label class="chk-pill"><input id="chkIgnoreAdjacent" type="checkbox" checked /> Ignore Adjacent Links</label>
+          <div class="grid-2">
+            <label class="chk-pill"><input id="chkIgnoreAdjacent" type="checkbox" checked /> Ignore Adjacent</label>
+            <label class="chk-pill"><input id="chkUseHulls" type="checkbox" checked /> .hulobj Proxy</label>
+          </div>
           <div id="collisionList" class="collision-list hidden"></div>
         </div>
       </div>
@@ -120,6 +123,7 @@
             <label class="chk-pill"><input id="chkPivots" type="checkbox" checked /> Rotate Pivots</label>
             <label class="chk-pill"><input id="chkWireframe" type="checkbox" /> Wireframe</label>
           </div>
+          <label class="chk-pill" style="margin-top:6px;"><input id="chkHulls" type="checkbox" /> Show Convex Hulls (.hulobj)</label>
         </div>
 
         <div>

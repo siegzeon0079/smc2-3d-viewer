@@ -150,4 +150,53 @@ describe("smc2_parser", () => {
     expect(res.models[0].cadObjs[0].norm).toContain("active-id-1");
     expect(res.shapeScripts).toBe(1);
   });
+
+  it("parses CustomMechanics entities with .FileDetails meshes and clean ItemKey names", () => {
+    const oem = `<Root>
+      <Entity type="CustomMechanics" subtype="Mechanics" name="Custom Mechanics0" id="cm-guid-1"/>
+    </Root>`;
+    const cmXml = `<SOAP-ENV:Envelope><SOAP-ENV:Body>
+      <a1:CustomMechanics id="ref-1">
+        <Offset href="#ref-4"/>
+        <Visible>true</Visible>
+        <CustomMechanicsItem0 href="#ref-7"/>
+        <CustomMechanicsItem1 href="#ref-8"/>
+      </a1:CustomMechanics>
+      <a3:Transform3D id="ref-4">
+        <Offset><X>0</X><Y>0</Y><Z>150</Z></Offset>
+        <XAxis><X>1</X><Y>0</Y><Z>0</Z></XAxis>
+        <YAxis><X>0</X><Y>1</Y><Z>0</Z></YAxis>
+      </a3:Transform3D>
+      <a1:CustomMechanicsItem id="ref-7">
+        <WavefrontFileName>abc12345.obj</WavefrontFileName>
+        <ItemKey>Base.STEP</ItemKey>
+      </a1:CustomMechanicsItem>
+      <a1:CustomMechanicsItem id="ref-8">
+        <WavefrontFileName>def67890.obj</WavefrontFileName>
+        <ItemKey>Slider.stp</ItemKey>
+      </a1:CustomMechanicsItem>
+    </SOAP-ENV:Body></SOAP-ENV:Envelope>`;
+
+    const entries = {
+      "sol/project.oem": enc(oem),
+      "sol/cm-guid-1.xml": enc(cmXml),
+      "sol/cm-guid-1.FileDetails/abc12345.obj": enc("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"),
+      "sol/cm-guid-1.FileDetails/abc12345.mtl": enc("newmtl M1\nKd 0.4 0.5 0.6\n"),
+      "sol/cm-guid-1.FileDetails/abc12345.hulobj": new Uint8Array([0x0a, 0x00]),
+      "sol/cm-guid-1.FileDetails/def67890.obj": enc("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    };
+
+    const res = parseSmc2Entries(entries, "custom_mech.smc2");
+    expect(res.models).toHaveLength(1);
+    const model = res.models[0];
+    expect(model.name).toBe("Custom Mechanics0");
+    expect(model.md.mecha_type).toBe("CustomMechanics");
+    expect(model.cadObjs).toHaveLength(2);
+    expect(model.visible).toBe(true);
+    expect(model.offsetTransform.offset).toEqual([0, 0, 150]);
+    expect(model.partNamesByFile.get("abc12345.obj")).toBe("Base");
+    expect(model.partNamesByFile.get("def67890.obj")).toBe("Slider");
+    expect(res.hasHulobj).toBe(true);
+    expect(res.cadMtlFiles.size).toBe(1);
+  });
 });

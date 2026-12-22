@@ -9,7 +9,9 @@ import {
   parsePoseValue,
   zyzEulerDegToQuaternion
 } from "./kinematics.js";
-import { buildObjGroup, parseMtlBytes } from "./obj_scanner.js";
+import { parseMtlBytes } from "./obj_scanner.js";
+import { buildObjGroupAsync } from "./obj_worker.js";
+import { buildHulobjGroup } from "./hulobj_parser.js";
 import { inspectOuterZip, parseSmc2Entries, unzipBytes } from "./smc2_parser.js";
 import { CollisionManager } from "./collision.js";
 
@@ -168,6 +170,9 @@ const state = {
   collisionEnabled: true,
   stopOnCollision: true,
   ignoreAdjacent: true,
+  useHullProxy: true,
+  showHulls: false,
+  hullCount: 0,
   collisionDirty: false,
   lastCollisions: []
 };
@@ -202,6 +207,7 @@ function clearCurrentScene() {
   state.totalVerts = 0;
   state.cadCount = 0;
   state.hasHulobj = false;
+  state.hullCount = 0;
   state.shapeScripts = 0;
   state.selectedModelIdx = 0;
 }
@@ -223,7 +229,7 @@ function addPivotMarker(parentGroup, pivotVec) {
 function applyWireframe(enabled) {
   state.wireframe = enabled;
   contentRoot.traverse((n) => {
-    if (n.isMesh && n.material && !n.userData.isPivotHelper) {
+    if (n.isMesh && n.material && !n.userData.isPivotHelper && !n.userData.isHullHelper) {
       if (Array.isArray(n.material)) {
         n.material.forEach((m) => { m.wireframe = enabled; });
       } else {
@@ -295,7 +301,10 @@ function rebuildCollisionBodies() {
         label: `${m.name} · ${p.name}`,
         groupId: m.id,
         parentBodyId,
-        obj: p.obj
+        obj: p.obj,
+        collisionMeshes: state.useHullProxy && p.hullMeshes && p.hullMeshes.length > 0
+          ? p.hullMeshes
+          : undefined
       });
     });
   });
@@ -562,8 +571,22 @@ async function loadSmc2File(file) {
     for (let mi = 0; mi < parsedArchive.models.length; mi++) {
       const pm = parsedArchive.models[mi];
       const modelRoot = new THREE.Group();
-      const basePose = parsePoseValue(pm.md.local_position || pm.md.world_position);
-      applyPoseToObject(modelRoot, basePose);
+      const basePose = pm.offsetTransform
+        ? {
+            x: pm.offsetTransform.offset[0],
+            y: pm.offsetTransform.offset[1],
+            z: pm.offsetTransform.offset[2],
+            yaw: 0,
+            pitch: 0,
+            roll: 0
+          }
+        : parsePoseValue(pm.md.local_position || pm.md.world_position);
+      if (pm.offsetTransform) {
+        applyTransform3DToObject(modelRoot, pm.offsetTransform);
+      } else {
+        applyPoseToObject(modelRoot, basePose);
+      }
+      if (pm.visible === false) modelRoot.visible = false;
       contentRoot.add(modelRoot);
 
       const partMap = new Map();
@@ -571,22 +594,49 @@ async function loadSmc2File(file) {
 
       for (let oi = 0; oi < pm.cadObjs.length; oi++) {
         const objEntry = pm.cadObjs[oi];
-        const stem = objEntry.norm.split("/").pop().replace(/\.obj$/i, "");
+        const fileName = objEntry.norm.split("/").pop();
+        const stem = fileName.replace(/\.obj$/i, "");
+        const displayName =
+          (pm.partNamesByFile && pm.partNamesByFile.get(fileName.toLowerCase())) || stem;
         const pct = 35 + Math.round(((mi + (oi + 1) / Math.max(pm.cadObjs.length, 1)) / totalModels) * 55);
-        showLoading(`Parsing meshes (${oi + 1}/${pm.cadObjs.length})`, `${pm.name} → ${stem}.obj`, pct);
+        showLoading(`Parsing meshes (${oi + 1}/${pm.cadObjs.length})`, `${pm.name} → ${displayName}`, pct);
         await new Promise((r) => setTimeout(r, 0));
 
         const mtlKey = objEntry.lower.replace(/\.obj$/i, ".mtl");
         const mtlBytes = parsedArchive.cadMtlFiles.get(mtlKey);
         const mtlMap = mtlBytes ? parseMtlBytes(mtlBytes) : null;
-        const parsed = buildObjGroup(entries[objEntry.rawName], mtlMap, partColors[oi % partColors.length]);
+        const parsed = await buildObjGroupAsync(
+          entries[objEntry.rawName],
+          mtlMap,
+          partColors[oi % partColors.length]
+        );
         state.totalTris += parsed.triCount;
         state.totalVerts += parsed.vertCount;
 
         const holder = new THREE.Group();
         holder.add(parsed.group);
-        const partRec = { name: stem, obj: holder, tris: parsed.triCount, parentName: null };
-        partMap.set(stem.toLowerCase(), partRec);
+
+        let hullMeshes = [];
+        const hulKey = objEntry.lower.replace(/\.obj$/i, ".hulobj");
+        const hulBytes = parsedArchive.cadHulobjFiles && parsedArchive.cadHulobjFiles.get(hulKey);
+        if (hulBytes) {
+          const hullBuilt = buildHulobjGroup(hulBytes, 0x22d3ee);
+          if (hullBuilt.hullCount > 0) {
+            hullBuilt.group.visible = state.showHulls;
+            holder.add(hullBuilt.group);
+            hullMeshes = hullBuilt.meshes;
+            state.hullCount += hullBuilt.hullCount;
+          }
+        }
+
+        const partRec = {
+          name: displayName,
+          obj: holder,
+          tris: parsed.triCount,
+          parentName: null,
+          hullMeshes
+        };
+        partMap.set(displayName.toLowerCase(), partRec);
         partList.push(partRec);
       }
 
@@ -789,7 +839,7 @@ async function loadSmc2File(file) {
         showLoading(`Parsing CadData (${pi + 1}/${parsedArchive.primitives.length})`, prim.name, 93);
         await new Promise((r) => setTimeout(r, 0));
         const mtlMap = gInfo.mtlBytes ? parseMtlBytes(gInfo.mtlBytes) : null;
-        const parsed = buildObjGroup(gInfo.objBytes, mtlMap, 0x94a3b8);
+        const parsed = await buildObjGroupAsync(gInfo.objBytes, mtlMap, 0x94a3b8);
         state.totalTris += parsed.triCount;
         state.totalVerts += parsed.vertCount;
 
@@ -917,7 +967,7 @@ function refreshUI() {
   document.getElementById("metaSummary").innerHTML = `
     <div>File: <span style="color:#f1f5f9;">${state.projectName}</span></div>
     <div>Models: <span style="color:#7dd3fc;">${state.models.length}</span> · Primitives: <span style="color:#6ee7b7;">${state.primitives.length}</span></div>
-    <div>CAD entries: ${state.cadCount} · .hulobj: ${state.hasHulobj ? "yes" : "no"}</div>
+    <div>CAD entries: ${state.cadCount} · .hulobj: ${state.hasHulobj ? `yes (${state.hullCount})` : "no"}</div>
     <div>ShapeScripts: ${state.shapeScripts} · Tris: ${state.totalTris.toLocaleString()}</div>
   `;
 
@@ -1113,6 +1163,16 @@ document.getElementById("chkStopOnCollision").addEventListener("change", (e) => 
 document.getElementById("chkIgnoreAdjacent").addEventListener("change", (e) => {
   state.ignoreAdjacent = e.target.checked;
   state.collisionDirty = true;
+});
+document.getElementById("chkUseHulls").addEventListener("change", (e) => {
+  state.useHullProxy = e.target.checked;
+  rebuildCollisionBodies();
+});
+document.getElementById("chkHulls").addEventListener("change", (e) => {
+  state.showHulls = e.target.checked;
+  contentRoot.traverse((n) => {
+    if (n.userData && n.userData.isHullHelper) n.visible = state.showHulls;
+  });
 });
 
 document.getElementById("eulerModelSelect").addEventListener("change", (e) => {
