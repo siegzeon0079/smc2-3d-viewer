@@ -11,6 +11,7 @@ import {
 } from "./kinematics.js";
 import { buildObjGroup, parseMtlBytes } from "./obj_scanner.js";
 import { inspectOuterZip, parseSmc2Entries, unzipBytes } from "./smc2_parser.js";
+import { CollisionManager } from "./collision.js";
 
 const viewportEl = document.getElementById("viewport");
 const scene = new THREE.Scene();
@@ -163,18 +164,31 @@ const state = {
   selectedModelIdx: 0,
   sweepActive: false,
   sweepTime: 0,
-  wireframe: false
+  wireframe: false,
+  collisionEnabled: true,
+  stopOnCollision: true,
+  ignoreAdjacent: true,
+  collisionDirty: false,
+  lastCollisions: []
 };
+
+const collisionManager = new CollisionManager();
 
 function clearCurrentScene() {
   state.sweepActive = false;
   state.sweepTime = 0;
+  state.lastCollisions = [];
+  state.collisionDirty = false;
+  collisionManager.reset();
   document.getElementById("btnDemoSweep").textContent = "Play Sweep";
   while (contentRoot.children.length > 0) {
     const child = contentRoot.children[0];
     contentRoot.remove(child);
     child.traverse((n) => {
-      if (n.geometry) n.geometry.dispose();
+      if (n.geometry) {
+        n.geometry.boundsTree = null;
+        n.geometry.dispose();
+      }
       if (n.material) {
         if (Array.isArray(n.material)) n.material.forEach((m) => m.dispose());
         else n.material.dispose();
@@ -210,9 +224,120 @@ function applyWireframe(enabled) {
   state.wireframe = enabled;
   contentRoot.traverse((n) => {
     if (n.isMesh && n.material && !n.userData.isPivotHelper) {
-      n.material.wireframe = enabled;
+      if (Array.isArray(n.material)) {
+        n.material.forEach((m) => { m.wireframe = enabled; });
+      } else {
+        n.material.wireframe = enabled;
+      }
     }
   });
+  collisionManager.setWireframe(enabled);
+}
+
+function renderCollisionUI(hits) {
+  const hud = document.getElementById("collisionHud");
+  const hudText = document.getElementById("collisionHudText");
+  const badge = document.getElementById("collisionStatusBadge");
+  const listEl = document.getElementById("collisionList");
+  if (!hud || !hudText || !badge || !listEl) return;
+
+  if (!state.collisionEnabled) {
+    hud.className = "collision-hud off";
+    hudText.textContent = "Collision: Off";
+    badge.className = "mono collision-badge off";
+    badge.textContent = "Off";
+    listEl.classList.add("hidden");
+    listEl.innerHTML = "";
+    return;
+  }
+
+  if (hits.length === 0) {
+    hud.className = "collision-hud clear";
+    hudText.textContent = "Collision: Clear";
+    badge.className = "mono collision-badge clear";
+    badge.textContent = "Clear";
+    listEl.classList.add("hidden");
+    listEl.innerHTML = "";
+    return;
+  }
+
+  const firstPair = `${hits[0].labelA} ↔ ${hits[0].labelB}`;
+  hud.className = "collision-hud hit";
+  hudText.textContent = hits.length === 1
+    ? `COLLISION: ${firstPair}`
+    : `COLLISION (${hits.length}): ${firstPair}`;
+  badge.className = "mono collision-badge hit";
+  badge.textContent = `${hits.length} Hit${hits.length > 1 ? "s" : ""}`;
+  listEl.classList.remove("hidden");
+  listEl.innerHTML = "";
+  hits.forEach((h) => {
+    const row = document.createElement("div");
+    row.className = "collision-item mono";
+    row.textContent = `${h.labelA} ↔ ${h.labelB}`;
+    listEl.appendChild(row);
+  });
+}
+
+function rebuildCollisionBodies() {
+  const descriptors = [];
+  state.models.forEach((m) => {
+    const partIdByName = new Map();
+    m.parts.forEach((p, idx) => {
+      partIdByName.set(p.name, `${m.id}:part_${idx}_${p.name}`);
+    });
+    m.parts.forEach((p) => {
+      const id = partIdByName.get(p.name);
+      const parentBodyId = p.parentName && partIdByName.has(p.parentName)
+        ? partIdByName.get(p.parentName)
+        : null;
+      descriptors.push({
+        id,
+        label: `${m.name} · ${p.name}`,
+        groupId: m.id,
+        parentBodyId,
+        obj: p.obj
+      });
+    });
+  });
+
+  state.primitives.forEach((pr, idx) => {
+    descriptors.push({
+      id: `prim:${pr.id || idx}`,
+      label: pr.name,
+      groupId: "primitives",
+      parentBodyId: null,
+      obj: pr.obj
+    });
+  });
+
+  collisionManager.setBodies(descriptors);
+  collisionManager.setWireframe(state.wireframe);
+  state.collisionDirty = true;
+}
+
+function runCollisionCheck() {
+  state.collisionDirty = false;
+  if (!state.collisionEnabled) {
+    collisionManager.clearHighlights();
+    state.lastCollisions = [];
+    renderCollisionUI([]);
+    return [];
+  }
+
+  const hits = collisionManager.detectCollisions({
+    ignoreAdjacent: state.ignoreAdjacent,
+    updateWorldMatrices: true
+  });
+  collisionManager.applyHighlights(hits);
+  state.lastCollisions = hits;
+  renderCollisionUI(hits);
+
+  if (state.sweepActive && state.stopOnCollision && hits.length > 0) {
+    state.sweepActive = false;
+    document.getElementById("btnDemoSweep").textContent = "Play Sweep";
+    showToast(`Sweep stopped: ${hits[0].labelA} ↔ ${hits[0].labelB}`, "warn");
+  }
+  return hits;
 }
 
 function showLoading(title, detail, pct) {
@@ -343,14 +468,14 @@ function loadSyntheticDemo() {
   addPivotMarker(thetaPivot, new THREE.Vector3(0, 0, 0));
   zGroup.add(thetaPivot);
 
-  const primWorkpiece = makeBox(60, 60, 24, accentEmerald(), 64, 0, 22);
+  const primWorkpiece = makeBox(60, 60, 24, accentEmerald(), 64, 0, 22.5);
   const primCylinder = makeCyl(
     18,
     36,
     new THREE.MeshStandardMaterial({ color: 0xa855f7, metalness: 0.2, roughness: 0.45 }),
     -110,
     75,
-    22
+    22.5
   );
   contentRoot.add(primWorkpiece, primCylinder);
 
@@ -374,11 +499,11 @@ function loadSyntheticDemo() {
     basePose: { ...basePose },
     currentPose: { ...basePose },
     parts: [
-      { name: "Base", obj: baseGroup, tris: 36 },
-      { name: "X", obj: xGroup, tris: 24 },
-      { name: "Y", obj: yGroup, tris: 24 },
-      { name: "Z", obj: zGroup, tris: 76 },
-      { name: "Theta", obj: thetaPivot, tris: 112 }
+      { name: "Base", obj: baseGroup, tris: 36, parentName: null },
+      { name: "X", obj: xGroup, tris: 24, parentName: "Base" },
+      { name: "Y", obj: yGroup, tris: 24, parentName: "X" },
+      { name: "Z", obj: zGroup, tris: 76, parentName: "Y" },
+      { name: "Theta", obj: thetaPivot, tris: 112, parentName: "Z" }
     ],
     controls
   });
@@ -387,7 +512,9 @@ function loadSyntheticDemo() {
   state.totalVerts = 632;
 
   document.getElementById("projectSubtitle").textContent = "Synthetic Demo · XYZUpwardRotation (Z-Up, mm)";
+  rebuildCollisionBodies();
   refreshUI();
+  runCollisionCheck();
   fitCameraToObject(contentRoot);
 }
 
@@ -458,8 +585,9 @@ async function loadSmc2File(file) {
 
         const holder = new THREE.Group();
         holder.add(parsed.group);
-        partMap.set(stem.toLowerCase(), { name: stem, obj: holder, tris: parsed.triCount });
-        partList.push({ name: stem, obj: holder, tris: parsed.triCount });
+        const partRec = { name: stem, obj: holder, tris: parsed.triCount, parentName: null };
+        partMap.set(stem.toLowerCase(), partRec);
+        partList.push(partRec);
       }
 
       const mecha = (pm.md.mecha_type || "").toLowerCase();
@@ -484,10 +612,11 @@ async function loadSmc2File(file) {
       const pTheta = findPart(["theta", "rot", "r", "spindle"]);
 
       const attached = new Set();
-      const attach = (parent, part) => {
+      const attach = (parent, part, parentPartName = null) => {
         if (!part || attached.has(part.name)) return null;
         parent.add(part.obj);
         attached.add(part.name);
+        part.parentName = parentPartName;
         return part.obj;
       };
 
@@ -509,7 +638,7 @@ async function loadSmc2File(file) {
       };
 
       if (mecha.includes("aircylinder")) {
-        const mover = attach(modelRoot, pTable || partList.find((p) => !attached.has(p.name)));
+        const mover = attach(modelRoot, pTable || partList.find((p) => !attached.has(p.name)), pBase ? pBase.name : null);
         const stroke = parseFloat(pm.md.properties.Stroke || pm.md.properties.Travel) || 100;
         const dir = getDir(0, "", [0, 0, 1]);
         if (mover) {
@@ -528,13 +657,15 @@ async function loadSmc2File(file) {
         }
       } else if (pX || pY || pZ || pTheta) {
         let parent = modelRoot;
+        let parentPartName = pBase ? pBase.name : null;
         let varIdx = 0;
 
         if (pX) {
           const dirX = getDir(0, "x", [1, 0, 0]);
           const bX = computeAxisBounds(pBase ? pBase.obj : parent, pX.obj, dirX, 200);
-          const g = attach(parent, pX);
+          const g = attach(parent, pX, parentPartName);
           parent = g;
+          parentPartName = pX.name;
           modelControls.push({
             id: `${pm.entity_id}_x`,
             label: getVarName(varIdx++, `${pm.name}.X`),
@@ -550,8 +681,9 @@ async function loadSmc2File(file) {
         if (pY) {
           const dirY = getDir(1, "y", [0, 1, 0]);
           const bY = computeAxisBounds(pX ? pX.obj : (pBase ? pBase.obj : parent), pY.obj, dirY, 200);
-          const g = attach(parent, pY);
+          const g = attach(parent, pY, parentPartName);
           parent = g;
+          parentPartName = pY.name;
           modelControls.push({
             id: `${pm.entity_id}_y`,
             label: getVarName(varIdx++, `${pm.name}.Y`),
@@ -567,8 +699,9 @@ async function loadSmc2File(file) {
         if (pZ) {
           const dirZ = getDir(2, "z", [0, 0, -1]);
           const bZ = computeAxisBounds(pY ? pY.obj : (pX ? pX.obj : parent), pZ.obj, dirZ, 120);
-          const g = attach(parent, pZ);
+          const g = attach(parent, pZ, parentPartName);
           parent = g;
+          parentPartName = pZ.name;
           modelControls.push({
             id: `${pm.entity_id}_z`,
             label: getVarName(varIdx++, `${pm.name}.Z`),
@@ -592,6 +725,7 @@ async function loadSmc2File(file) {
           pivotGroup.position.copy(pivot);
           pTheta.obj.position.copy(pivot).negate();
           pivotGroup.add(pTheta.obj);
+          pTheta.parentName = parentPartName;
           attached.add(pTheta.name);
           addPivotMarker(pivotGroup, new THREE.Vector3(0, 0, 0));
           parent.add(pivotGroup);
@@ -614,7 +748,7 @@ async function loadSmc2File(file) {
       } else if (pTable) {
         const dir0 = getDir(0, "", [0, 1, 0]);
         const b0 = computeAxisBounds(pBase ? pBase.obj : modelRoot, pTable.obj, dir0, 250);
-        const g = attach(modelRoot, pTable);
+        const g = attach(modelRoot, pTable, pBase ? pBase.name : null);
         modelControls.push({
           id: `${pm.entity_id}_axis0`,
           label: getVarName(0, `${pm.name}.Axis`),
@@ -717,7 +851,9 @@ async function loadSmc2File(file) {
     applyWireframe(state.wireframe);
     document.getElementById("projectSubtitle").textContent =
       `${displayName} · ${state.models.length} model(s), ${state.controls.length} control(s)`;
+    rebuildCollisionBodies();
     refreshUI();
+    runCollisionCheck();
     fitCameraToObject(contentRoot);
     hideLoading();
     showToast(`Loaded ${displayName} (${state.totalTris.toLocaleString()} tris)`, "ok");
@@ -769,6 +905,7 @@ function refreshUI() {
         rng.addEventListener("input", () => {
           const v = parseFloat(rng.value) || 0;
           applyControlValue(ctrl, v);
+          state.collisionDirty = true;
           const lbl = document.getElementById("val_" + ctrl.id);
           if (lbl) lbl.textContent = `${v.toFixed(1)} ${ctrl.unit}`;
         });
@@ -794,7 +931,7 @@ function refreshUI() {
     hdr.style.fontSize = "12px";
     hdr.style.cursor = "pointer";
     hdr.innerHTML = `<span style="display:flex;align-items:center;gap:6px;min-width:0;"><input type="checkbox" checked /><strong class="truncate">${m.name}</strong></span><span class="mono" style="font-size:10px;color:#38bdf8;">${m.mechaType}</span>`;
-    hdr.querySelector("input").addEventListener("change", (e) => { m.rootGroup.visible = e.target.checked; });
+    hdr.querySelector("input").addEventListener("change", (e) => { m.rootGroup.visible = e.target.checked; state.collisionDirty = true; });
     box.appendChild(hdr);
 
     m.parts.forEach((p) => {
@@ -805,7 +942,7 @@ function refreshUI() {
       row.style.color = "#cbd5e1";
       row.style.cursor = "pointer";
       row.innerHTML = `<span style="display:flex;align-items:center;gap:6px;" class="truncate"><input type="checkbox" checked />${p.name}</span><span class="mono" style="font-size:10px;color:#64748b;">${p.tris.toLocaleString()} △</span>`;
-      row.querySelector("input").addEventListener("change", (e) => { p.obj.visible = e.target.checked; });
+      row.querySelector("input").addEventListener("change", (e) => { p.obj.visible = e.target.checked; state.collisionDirty = true; });
       box.appendChild(row);
     });
     treeEl.appendChild(box);
@@ -823,7 +960,7 @@ function refreshUI() {
       row.style.fontSize = "11px";
       row.style.cursor = "pointer";
       row.innerHTML = `<input type="checkbox" checked /> <span class="truncate">${pr.name}</span>`;
-      row.querySelector("input").addEventListener("change", (e) => { pr.obj.visible = e.target.checked; });
+      row.querySelector("input").addEventListener("change", (e) => { pr.obj.visible = e.target.checked; state.collisionDirty = true; });
       pBox.appendChild(row);
     });
     treeEl.appendChild(pBox);
@@ -886,6 +1023,7 @@ function renderEulerLab() {
     rng.addEventListener("input", () => {
       m.currentPose[f.key] = parseFloat(rng.value) || 0;
       applyPoseToObject(m.rootGroup, m.currentPose);
+      state.collisionDirty = true;
       document.getElementById("eul_val_" + f.key).textContent = `${m.currentPose[f.key].toFixed(1)}${f.unit}`;
       updateEulerReadout(m);
     });
@@ -950,6 +1088,7 @@ document.getElementById("btnResetAxes").addEventListener("click", () => {
     const lbl = document.getElementById("val_" + c.id);
     if (lbl) lbl.textContent = `0.0 ${c.unit}`;
   });
+  state.collisionDirty = true;
 });
 
 document.getElementById("btnDemoSweep").addEventListener("click", () => {
@@ -964,6 +1103,17 @@ document.getElementById("chkPivots").addEventListener("change", (e) => {
   contentRoot.traverse((n) => { if (n.userData && n.userData.isPivotHelper) n.visible = e.target.checked; });
 });
 document.getElementById("chkWireframe").addEventListener("change", (e) => applyWireframe(e.target.checked));
+document.getElementById("chkCollision").addEventListener("change", (e) => {
+  state.collisionEnabled = e.target.checked;
+  state.collisionDirty = true;
+});
+document.getElementById("chkStopOnCollision").addEventListener("change", (e) => {
+  state.stopOnCollision = e.target.checked;
+});
+document.getElementById("chkIgnoreAdjacent").addEventListener("change", (e) => {
+  state.ignoreAdjacent = e.target.checked;
+  state.collisionDirty = true;
+});
 
 document.getElementById("eulerModelSelect").addEventListener("change", (e) => {
   state.selectedModelIdx = parseInt(e.target.value, 10) || 0;
@@ -977,6 +1127,7 @@ const setEulerPreset = (yaw, pitch, roll) => {
   m.currentPose.Pitch = pitch;
   m.currentPose.Roll = roll;
   applyPoseToObject(m.rootGroup, m.currentPose);
+  state.collisionDirty = true;
   renderEulerLab();
 };
 document.getElementById("presetZero").addEventListener("click", () => setEulerPreset(0, 0, 0));
@@ -987,6 +1138,7 @@ document.getElementById("presetRestorePose").addEventListener("click", () => {
   if (!m) return;
   m.currentPose = { ...m.basePose };
   applyPoseToObject(m.rootGroup, m.currentPose);
+  state.collisionDirty = true;
   renderEulerLab();
 });
 
@@ -1002,6 +1154,7 @@ function animate(ts) {
       if (Math.abs(diff) > 0.1) {
         const next = c.value + Math.sign(diff) * Math.min(Math.abs(diff), c.max * 2.2 * dt);
         applyControlValue(c, next);
+        state.collisionDirty = true;
         const lbl = document.getElementById("val_" + c.id);
         if (lbl) lbl.textContent = `${next.toFixed(1)} ${c.unit}`;
       }
@@ -1031,6 +1184,11 @@ function animate(ts) {
       const lbl = document.getElementById("val_" + c.id);
       if (lbl) lbl.textContent = `${val.toFixed(1)} ${c.unit}`;
     });
+    state.collisionDirty = true;
+  }
+
+  if (state.collisionDirty) {
+    runCollisionCheck();
   }
 
   renderer.render(scene, camera);

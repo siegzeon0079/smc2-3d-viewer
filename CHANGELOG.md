@@ -4,6 +4,13 @@ All notable changes to `smc2-3d-viewer` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] - V2a
+
+### Added
+- **Pairwise BVH Collision Detection (`src/collision.js`):** Broadphase world-space `Box3` overlap pruning followed by lazy `MeshBVH` triangle-level geometric interference detection across scene bodies.
+- **Collision Highlighting & Controls (`index.html`, `src/viewer.js`, `src/style.css`):** Non-destructive red emissive highlighting on colliding meshes, HUD alert pill, ignore-adjacent-links filter, and Stop Sweep on Collision toggle.
+- **Collision Unit Tests (`tests/collision.test.js`):** Synthetic Vitest coverage for broadphase/narrowphase BVH interference, adjacency filtering, and non-destructive highlight restoration.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added
