@@ -7,6 +7,7 @@
 | Package | License | Purpose |
 |---|---|---|
 | `three` | **MIT** | WebGL 3D viewport, scene graph, and geometry rendering |
+| `three-mesh-bvh` | **MIT** | Triangle-level BVH acceleration for geometric collision detection (copyright Garrett Johnson / gkjohnson, https://github.com/gkjohnson/three-mesh-bvh) |
 | `fflate` | **MIT** | Pure-JS client-side ZIP decompression for `.smc2` / `.zip` archives |
 | `vite` | **MIT** | Development server and production bundler |
 | `vite-plugin-singlefile` | **MIT** | Single-file portable `dist/index.html` bundling |

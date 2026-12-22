@@ -17,5 +17,5 @@
 
 ## V2 — Post-MVP Enhancements
 
-- [ ] **V2a — Pairwise BVH geometric collision detection**
+- [x] **V2a — Pairwise BVH geometric collision detection:** Pairwise `Box3` broadphase + lazy `MeshBVH` interference detection (`src/collision.js`), non-destructive red collision highlighting, HUD alert pill, ignore-adjacent-links filter, Stop Sweep on Collision wiring, synthetic unit tests (`tests/collision.test.js`), and documentation updates.
 - [ ] **V2b — Optional `.hulobj` convex-hull decoding**

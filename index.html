@@ -44,6 +44,11 @@
         <span id="statsBadge" class="mono">0 tris</span>
       </div>
 
+      <div id="collisionHud" class="collision-hud clear">
+        <span class="collision-dot"></span>
+        <span id="collisionHudText">Collision: Clear</span>
+      </div>
+
       <div class="hud-hint">
         Drag &amp; drop any <strong>.smc2</strong> or <strong>.zip</strong> bundle here (100% local in browser).
         Drag to orbit · Right-drag / Shift+drag to pan · Scroll to zoom.
@@ -91,6 +96,19 @@
           </div>
         </div>
         <div id="controlsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+        <div class="card" style="margin-top:4px;">
+          <div class="section-row">
+            <span class="section-label">Collision Detection (BVH)</span>
+            <span id="collisionStatusBadge" class="mono collision-badge clear">Clear</span>
+          </div>
+          <div class="grid-2">
+            <label class="chk-pill"><input id="chkCollision" type="checkbox" checked /> Detect Hits</label>
+            <label class="chk-pill"><input id="chkStopOnCollision" type="checkbox" checked /> Stop Sweep</label>
+          </div>
+          <label class="chk-pill"><input id="chkIgnoreAdjacent" type="checkbox" checked /> Ignore Adjacent Links</label>
+          <div id="collisionList" class="collision-list hidden"></div>
+        </div>
       </div>
 
       <div id="paneScene" class="pane hidden">
