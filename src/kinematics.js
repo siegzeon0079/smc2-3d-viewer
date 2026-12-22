@@ -132,15 +132,35 @@ export function computeAxisBounds(parentObj, moverObj, dir, fallbackMax = 200) {
   return { min: 0, max: fallbackMax };
 }
 
+function applySingleControlTarget(t, val) {
+  if (!t || !t.target) return;
+  if (t.type === "linear" || t.type === "bool_stroke") {
+    t.target.position.set(
+      t.dir[0] * val,
+      t.dir[1] * val,
+      t.dir[2] * val
+    );
+  } else if (t.type === "rotate") {
+    const rad = (val * (t.rotSign || 1) * Math.PI) / 180;
+    if (t.rotAxis && t.rotAxis.length === 3) {
+      const axis = new THREE.Vector3(t.rotAxis[0], t.rotAxis[1], t.rotAxis[2]);
+      if (axis.lengthSq() > 1e-9) {
+        axis.normalize();
+        t.target.quaternion.setFromAxisAngle(axis, rad);
+        return;
+      }
+    }
+    t.target.rotation.set(0, 0, rad);
+  }
+}
+
 export function applyControlValue(ctrl, val) {
   ctrl.value = val;
-  if (ctrl.type === "linear" || ctrl.type === "bool_stroke") {
-    ctrl.target.position.set(
-      ctrl.dir[0] * val,
-      ctrl.dir[1] * val,
-      ctrl.dir[2] * val
-    );
-  } else if (ctrl.type === "rotate") {
-    ctrl.target.rotation.set(0, 0, (val * (ctrl.rotSign || 1) * Math.PI) / 180);
+  if (Array.isArray(ctrl.targets) && ctrl.targets.length > 0) {
+    for (let i = 0; i < ctrl.targets.length; i++) {
+      applySingleControlTarget(ctrl.targets[i], val);
+    }
+  } else {
+    applySingleControlTarget(ctrl, val);
   }
 }

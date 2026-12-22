@@ -42,7 +42,11 @@ This document summarizes the clean-room coordinate, kinematic, and XML/mesh conv
 ## 5. Archive Structure, Orphan Filtering, & `.zip` Wrappers
 
 - **Orphaned `CAD/<guid>/` filtering:** Only `CAD/<entity_id>/` folders referenced by an active `.oem` `PhrEquipmentObject` / `PhrEquipmentObjectCad` entity are loaded; unreferenced `CAD/<guid>/` directories are ignored.
-- **`CustomMechanics` & `.FileDetails/` assets:** Partner and custom mechanism `.smc2` archives store `.obj`, `.mtl`, and `.hulobj` meshes under `<solution-guid>/<entity-guid>.FileDetails/<id>.*` referenced by `<Entity type="CustomMechanics" ...>`. The matching `<entity-guid>.xml` SOAP payload supplies `<Offset>` (`Transform3D`), `<Visible>`, and `<CustomMechanicsItem>` mappings (`<WavefrontFileName>` → `<ItemKey>`) for clean part names.
+- **`CustomMechanics` & `.FileDetails/` assets:** Partner and custom mechanism `.smc2` archives store `.obj`, `.mtl`, and `.hulobj` meshes under `<solution-guid>/<entity-guid>.FileDetails/<id>.*` referenced by `<Entity type="CustomMechanics" ...>`. The matching `<entity-guid>.xml` SOAP payload supplies:
+  - Root `<Offset>` (`Transform3D`) and `<Visible>` flag.
+  - Per-part `<CustomMechanicsItem>` mappings (`<WavefrontFileName>` → `<ItemKey>`) plus optional `<PartsOffset>` (`Transform3D`).
+  - Motion definitions from `<MechanicsMovableDirectionModel>` (`MechanicsType`: `LinearAxis` / `RotationAxis`, `DirectionVector`, and `RotateCenterPosition` basis transform) joined with `<MovableMotionPart*>` (`StartIoName`, `CurrentLinearPositionIoName` / `CurrentRotatePositionIoName`) and `MovableMotionPart{i}_Item{j}` position waypoints (`LinearPosition` / `RotationPosition`).
+  - Optional `<MechanicsJointItemCount>` metadata for articulated assemblies.
 - **Outer `.zip` wrappers:** `inspectOuterZip` / `unwrapOuterZip` handle direct `.smc2` files as well as `.zip` bundles containing one or more `.smc2` archives.
 
 ## 6. Convex-Hull `.hulobj` Binary Schema (Protocol Buffers)

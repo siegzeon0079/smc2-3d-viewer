@@ -615,6 +615,10 @@ async function loadSmc2File(file) {
 
         const holder = new THREE.Group();
         holder.add(parsed.group);
+        const partOffset = pm.partOffsetsByFile && pm.partOffsetsByFile.get(fileName.toLowerCase());
+        if (partOffset) {
+          applyTransform3DToObject(holder, partOffset);
+        }
 
         let hullMeshes = [];
         const hulKey = objEntry.lower.replace(/\.obj$/i, ".hulobj");
@@ -687,7 +691,115 @@ async function loadSmc2File(file) {
         return v && v.name ? v.name : fallback;
       };
 
-      if (mecha.includes("aircylinder")) {
+      if (Array.isArray(pm.customMotionAxes) && pm.customMotionAxes.length > 0) {
+        const baseName = pBase ? pBase.name : null;
+        const groupedMap = new Map();
+        const groupedOrder = [];
+
+        for (let ai = 0; ai < pm.customMotionAxes.length; ai++) {
+          const axis = pm.customMotionAxes[ai];
+          const key = (axis.cleanName || "").toLowerCase();
+          let part = partMap.get(key) || null;
+          if (!part && key) {
+            for (const [pk, pv] of partMap.entries()) {
+              if (pk.includes(key) || key.includes(pk)) {
+                part = pv;
+                break;
+              }
+            }
+          }
+          if (!part || attached.has(part.name)) continue;
+
+          let min = axis.min;
+          let max = axis.max;
+          let targetSpec = null;
+
+          if (axis.type === "rotate") {
+            const pivotArr = axis.pivot || [0, 0, 0];
+            const pivot = new THREE.Vector3(pivotArr[0], pivotArr[1], pivotArr[2]);
+            const pivotGroup = new THREE.Group();
+            pivotGroup.position.copy(pivot);
+            part.obj.position.sub(pivot);
+            pivotGroup.add(part.obj);
+            part.parentName = baseName;
+            attached.add(part.name);
+            addPivotMarker(pivotGroup, new THREE.Vector3(0, 0, 0));
+            modelRoot.add(pivotGroup);
+
+            if (min === null || max === null || max <= min) {
+              min = -90;
+              max = 90;
+            }
+            targetSpec = {
+              target: pivotGroup,
+              type: "rotate",
+              dir: null,
+              rotAxis: axis.rotAxis || [0, 0, 1],
+              rotSign: 1
+            };
+          } else {
+            const dir = axis.dir || [0, 0, 1];
+            if (min === null || max === null || max <= min) {
+              const bounds = computeAxisBounds(pBase ? pBase.obj : modelRoot, part.obj, dir, 200);
+              min = bounds.min;
+              max = bounds.max;
+            }
+            const g = attach(modelRoot, part, baseName);
+            targetSpec = {
+              target: g,
+              type: "linear",
+              dir,
+              rotAxis: null,
+              rotSign: 1
+            };
+          }
+
+          const canGroup = Boolean(axis.startIoName);
+          const groupKey = canGroup
+            ? `${axis.startIoName}\0${axis.type}\0${min}\0${max}`
+            : `__single_${ai}`;
+
+          if (!groupedMap.has(groupKey)) {
+            const rec = {
+              id: `${pm.entity_id}_cm_${groupedOrder.length}`,
+              startIoName: axis.startIoName || "",
+              positionIoName: axis.positionIoName || "",
+              cleanName: axis.cleanName || part.name,
+              type: axis.type,
+              unit: axis.unit || (axis.type === "rotate" ? "deg" : "mm"),
+              min,
+              max,
+              targets: [targetSpec]
+            };
+            groupedMap.set(groupKey, rec);
+            groupedOrder.push(rec);
+          } else {
+            groupedMap.get(groupKey).targets.push(targetSpec);
+          }
+        }
+
+        for (const rec of groupedOrder) {
+          const isMulti = rec.targets.length > 1;
+          const label = isMulti
+            ? `${rec.startIoName} (${rec.targets.length} parts)`
+            : rec.positionIoName || rec.cleanName;
+          const first = rec.targets[0];
+          modelControls.push({
+            id: rec.id,
+            label,
+            type: rec.type,
+            unit: rec.unit,
+            min: rec.min,
+            max: rec.max,
+            value: 0,
+            dir: first.dir,
+            rotAxis: first.rotAxis,
+            rotSign: first.rotSign,
+            target: first.target,
+            targets: rec.targets
+          });
+        }
+      } else if (mecha.includes("aircylinder")) {
         const mover = attach(modelRoot, pTable || partList.find((p) => !attached.has(p.name)), pBase ? pBase.name : null);
         const stroke = parseFloat(pm.md.properties.Stroke || pm.md.properties.Travel) || 100;
         const dir = getDir(0, "", [0, 0, 1]);

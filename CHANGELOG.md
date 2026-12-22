@@ -4,6 +4,13 @@ All notable changes to `smc2-3d-viewer` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] - V2c
+
+### Added
+- **`CustomMechanics` Motion Axes & `<PartsOffset>` (`src/smc2_parser.js`, `src/kinematics.js`, `src/viewer.js`):** Extended `parseCustomMechanicsXml()` to parse per-part `<PartsOffset>`, `MechanicsMovableDirectionModel` (`LinearAxis` / `RotationAxis`, `DirectionVector`, `RotateCenterPosition`), `MovableMotionPart*` I/O names and waypoint ranges, and `MechanicsJointItemCount`.
+- **Synchronized Multi-Target Controls (`src/kinematics.js`, `src/viewer.js`):** Extended `applyControlValue()` to support synchronized `targets[]` arrays and arbitrary `rotAxis` quaternion rotations; viewer groups `CustomMechanics` axes sharing a `StartIoName`, type, and `[min, max]` range into a single synchronized slider (e.g., dual-jaw grippers).
+- **V2c Tests & Smoke Reporting (`tests/smc2_parser.test.js`, `tests/kinematics.test.js`, `scripts/batch_smoke_test.mjs`):** Added synthetic unit tests for `CustomMechanics` motion parsing and multi-target/axis-angle kinematics, plus a `Controls` column in the batch smoke-test table.
+
 ## [Unreleased] - V2b
 
 ### Added
