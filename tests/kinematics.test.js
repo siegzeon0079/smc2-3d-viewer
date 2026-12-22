@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import * as THREE from "three";
+import {
+  ARROW_VECTORS,
+  applyControlValue,
+  applyTransform3DToObject,
+  computeAxisBounds,
+  getRotateSign,
+  parsePoseValue,
+  zyzEulerDegToQuaternion
+} from "../src/kinematics.js";
+
+describe("kinematics (W618-E1-10 Z-up / Z-Y-Z Euler)", () => {
+  it("maps SelectedArrowType 0..5 to exact unit axes", () => {
+    expect(ARROW_VECTORS["0"]).toEqual([1, 0, 0]);
+    expect(ARROW_VECTORS["1"]).toEqual([-1, 0, 0]);
+    expect(ARROW_VECTORS["2"]).toEqual([0, 1, 0]);
+    expect(ARROW_VECTORS["3"]).toEqual([0, -1, 0]);
+    expect(ARROW_VECTORS["4"]).toEqual([0, 0, 1]);
+    expect(ARROW_VECTORS["5"]).toEqual([0, 0, -1]);
+  });
+
+  it("computes exact intrinsic Z-Y-Z Euler quaternions", () => {
+    const qId = zyzEulerDegToQuaternion(0, 0, 0);
+    expect(qId.w).toBeCloseTo(1, 5);
+
+    // (-90, 90, 90) = +90 deg about +X: +X -> +X, +Y -> +Z, +Z -> -Y
+    const qRotX = zyzEulerDegToQuaternion(-90, 90, 90);
+    const vx = new THREE.Vector3(1, 0, 0).applyQuaternion(qRotX);
+    const vy = new THREE.Vector3(0, 1, 0).applyQuaternion(qRotX);
+    const vz = new THREE.Vector3(0, 0, 1).applyQuaternion(qRotX);
+    expect(vx.x).toBeCloseTo(1, 5);
+    expect(vy.z).toBeCloseTo(1, 5);
+    expect(vz.y).toBeCloseTo(-1, 5);
+
+    // (90, 0, 0) = +90 deg about +Z: +X -> +Y
+    const qRotZ = zyzEulerDegToQuaternion(90, 0, 0);
+    const vxz = new THREE.Vector3(1, 0, 0).applyQuaternion(qRotZ);
+    expect(vxz.x).toBeCloseTo(0, 5);
+    expect(vxz.y).toBeCloseTo(1, 5);
+  });
+
+  it("parses space-separated and object poses", () => {
+    expect(parsePoseValue("0 -1000 200 -90 90 90")).toEqual({
+      X: 0, Y: -1000, Z: 200, Yaw: -90, Pitch: 90, Roll: 90
+    });
+    expect(parsePoseValue({ X: 10, Y: 20, Z: 30, Yaw: 45 })).toEqual({
+      X: 10, Y: 20, Z: 30, Yaw: 45, Pitch: 0, Roll: 0
+    });
+  });
+
+  it("applies SOAP Transform3D basis and offset", () => {
+    const obj = new THREE.Group();
+    applyTransform3DToObject(obj, {
+      offset: [212, -80, 123],
+      xAxis: [1, 0, 0],
+      yAxis: [0, 0, -1]
+    });
+    expect(obj.position.toArray()).toEqual([212, -80, 123]);
+    const localY = new THREE.Vector3(0, 1, 0).applyQuaternion(obj.quaternion);
+    const localZ = new THREE.Vector3(0, 0, 1).applyQuaternion(obj.quaternion);
+    expect(localY.z).toBeCloseTo(-1, 5);
+    expect(localZ.y).toBeCloseTo(1, 5);
+  });
+
+  it("resolves Rotate Direction English-first with Japanese fallback", () => {
+    expect(getRotateSign({ "Rotate Axis:Rotate Direction": "Cw" })).toBe(-1);
+    expect(getRotateSign({ "Rotate Axis:Rotate Direction": "Ccw" })).toBe(1);
+    expect(getRotateSign({ "回転軸:回転方向": "Cw" })).toBe(-1);
+    // English takes precedence if both exist
+    expect(getRotateSign({ "Rotate Axis:Rotate Direction": "Ccw", "回転軸:回転方向": "Cw" })).toBe(1);
+    expect(getRotateSign({})).toBe(1);
+  });
+
+  it("computes geometry-aware rail bounds for unidirectional and centered stages", () => {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(300, 40, 20));
+    rail.position.set(150, 0, 0); // X: [0, 300]
+    const carriageStart = new THREE.Mesh(new THREE.BoxGeometry(60, 40, 20));
+    carriageStart.position.set(30, 0, 0); // X: [0, 60] -> roomPos = 240, roomNeg = 0
+    const bUni = computeAxisBounds(rail, carriageStart, [1, 0, 0], 200);
+    expect(bUni).toEqual({ min: 0, max: 240 });
+
+    const carriageMid = new THREE.Mesh(new THREE.BoxGeometry(60, 40, 20));
+    carriageMid.position.set(150, 0, 0); // X: [120, 180] -> roomNeg = 120, roomPos = 120
+    const bBi = computeAxisBounds(rail, carriageMid, [1, 0, 0], 200);
+    expect(bBi).toEqual({ min: -120, max: 120 });
+  });
+
+  it("applies linear and CW/CCW rotary control values", () => {
+    const linTarget = new THREE.Group();
+    applyControlValue({ type: "linear", dir: [0, 0, -1], target: linTarget }, 50);
+    expect(linTarget.position.toArray()).toEqual([0, 0, -50]);
+
+    const rotTarget = new THREE.Group();
+    applyControlValue({ type: "rotate", rotSign: -1, target: rotTarget }, 90);
+    expect(rotTarget.rotation.z).toBeCloseTo(-Math.PI / 2, 5);
+  });
+});

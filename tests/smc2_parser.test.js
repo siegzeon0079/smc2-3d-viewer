@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import {
+  decodeDotNetArgb,
+  inspectOuterZip,
+  parseModelDataXml,
+  parseSmc2Entries,
+  parseSoapPrimitiveXml
+} from "../src/smc2_parser.js";
+
+const enc = (s) => new TextEncoder().encode(s);
+
+describe("smc2_parser", () => {
+  it("classifies direct .smc2 vs single/multi outer .zip bundles", () => {
+    expect(inspectOuterZip({ "proj/root.oem": new Uint8Array() }).kind).toBe("smc2");
+    expect(inspectOuterZip({ "bundle/a.smc2": new Uint8Array() })).toEqual({
+      kind: "zip_single",
+      smc2Names: ["bundle/a.smc2"]
+    });
+    expect(inspectOuterZip({
+      "bundle/ch2.smc2": new Uint8Array(),
+      "bundle/ch3.smc2": new Uint8Array()
+    })).toEqual({
+      kind: "zip_multi",
+      smc2Names: ["bundle/ch2.smc2", "bundle/ch3.smc2"]
+    });
+    expect(inspectOuterZip({ "readme.txt": new Uint8Array() }).kind).toBe("empty");
+  });
+
+  it("decodes packed 32-bit unsigned .NET ARGB color values", () => {
+    // 4279642045 = 0xFF1627BD -> R=0x16 (22), G=0x27 (39), B=0xBD (189), A=255
+    const c = decodeDotNetArgb("4279642045");
+    expect(c.r).toBeCloseTo(22 / 255, 5);
+    expect(c.g).toBeCloseTo(39 / 255, 5);
+    expect(c.b).toBeCloseTo(189 / 255, 5);
+    expect(c.opacity).toBeCloseTo(1, 5);
+  });
+
+  it("parses nested <ModelData> with DependingData, MechanicalData, and RotateAxis", () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+      <ModelData>
+        <DependingData>
+          <LocalPosition>0 -1000 200 -90 90 90</LocalPosition>
+          <VariableList>
+            <Variable>
+              <VariableName>MC_AxisX</VariableName>
+              <ValueType>_sAXIS_REF</ValueType>
+              <IsRotate>false</IsRotate>
+            </Variable>
+            <Variable>
+              <VariableName>MC_AxisR</VariableName>
+              <ValueType>_sAXIS_REF</ValueType>
+              <IsRotate>true</IsRotate>
+            </Variable>
+          </VariableList>
+        </DependingData>
+        <MechanicalData>
+          <MechaType>XYZUpwardRotation</MechaType>
+          <FileVersion>1.40.0.0</FileVersion>
+          <MoveDirection>
+            <Value><Key>X Stage</Key><SelectedArrowType>0</SelectedArrowType></Value>
+            <Value><Key>Z Stage</Key><SelectedArrowType>5</SelectedArrowType></Value>
+          </MoveDirection>
+          <RotateAxis>
+            <Axis>
+              <Key>Rotate Axis</Key>
+              <Value><X>120.5</X><Y>30</Y><Z>250</Z></Value>
+            </Axis>
+          </RotateAxis>
+          <PropertyList>
+            <Property><Description>Rotate Axis:Rotate Direction</Description><Value>Cw</Value></Property>
+          </PropertyList>
+        </MechanicalData>
+      </ModelData>`;
+
+    const md = parseModelDataXml(enc(xml));
+    expect(md.mecha_type).toBe("XYZUpwardRotation");
+    expect(md.local_position).toBe("0 -1000 200 -90 90 90");
+    expect(md.variables).toHaveLength(2);
+    expect(md.variables[1].is_rotate).toBe(true);
+    expect(md.move_directions[1].direction).toEqual([0, 0, -1]);
+    expect(md.rotate_axes[0]).toMatchObject({ X: 120.5, Y: 30, Z: 250 });
+    expect(md.properties["Rotate Axis:Rotate Direction"]).toBe("Cw");
+  });
+
+  it("parses AppMgr3D Box and CadData SOAP XML with Transform3D and inline OBJ", () => {
+    const boxXml = `
+      <SOAP-ENV:Envelope><SOAP-ENV:Body>
+        <a1:Box id="ref-1">
+          <Offset href="#ref-5"/>
+          <Visible>true</Visible>
+          <DX>150</DX><DY>100</DY><DZ>140</DZ>
+          <Color><value>4279637949</value></Color>
+        </a1:Box>
+        <a3:Transform3D id="ref-5">
+          <Offset><X>184</X><Y>-174</Y><Z>0</Z></Offset>
+          <XAxis><X>1</X><Y>0</Y><Z>0</Z></XAxis>
+          <YAxis><X>0</X><Y>1</Y><Z>0</Z></YAxis>
+        </a3:Transform3D>
+      </SOAP-ENV:Body></SOAP-ENV:Envelope>`;
+
+    const box = parseSoapPrimitiveXml(enc(boxXml), "Box");
+    expect(box.width).toBe(150);
+    expect(box.depth).toBe(100);
+    expect(box.height).toBe(140);
+    expect(box.offsetTransform.offset).toEqual([184, -174, 0]);
+    expect(box.argb.b).toBeCloseTo(189 / 255, 5);
+
+    const cadXml = `
+      <SOAP-ENV:Envelope><SOAP-ENV:Body>
+        <a1:CadData id="ref-1">
+          <Offset href="#ref-4"/>
+          <Visible>true</Visible>
+          <WavefrontData id="ref-8">v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n</WavefrontData>
+          <MaterialData id="ref-9">newmtl M1\nKd 0.5 0.5 0.5\n</MaterialData>
+          <ExtendedPolygonData id="ref-10">py 0/0/0</ExtendedPolygonData>
+          <DrawTransform href="#ref-11"/>
+        </a1:CadData>
+        <a3:Transform3D id="ref-4">
+          <Offset><X>10</X><Y>20</Y><Z>30</Z></Offset>
+          <XAxis><X>1</X><Y>0</Y><Z>0</Z></XAxis>
+          <YAxis><X>0</X><Y>1</Y><Z>0</Z></YAxis>
+        </a3:Transform3D>
+        <a3:Transform3D id="ref-11">
+          <Offset><X>0</X><Y>0</Y><Z>0</Z></Offset>
+          <XAxis><X>1</X><Y>0</Y><Z>0</Z></XAxis>
+          <YAxis><X>0</X><Y>0</Y><Z>-1</Z></YAxis>
+        </a3:Transform3D>
+      </SOAP-ENV:Body></SOAP-ENV:Envelope>`;
+
+    const cad = parseSoapPrimitiveXml(enc(cadXml), "CadData");
+    expect(cad.objBytes).not.toBeNull();
+    expect(cad.mtlBytes).not.toBeNull();
+    expect(cad.offsetTransform.offset).toEqual([10, 20, 30]);
+    expect(cad.drawTransform.yAxis).toEqual([0, 0, -1]);
+  });
+
+  it("ignores orphaned CAD folders when parsing .smc2 entries", () => {
+    const oem = `<Root>
+      <Entity type="PhrEquipmentObject" subtype="PhrEquipmentObjectCad" name="Stage1" id="active-id-1" comment="XYStage,True"/>
+      <Entity type="AppMgr3D" subtype="ShapeScript" name="Script1" id="sc-1"/>
+    </Root>`;
+    const entries = {
+      "sol/project.oem": enc(oem),
+      "sol/CAD/active-id-1/Base.obj": enc("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"),
+      "sol/CAD/orphan-id-2/Base.obj": enc("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    };
+    const res = parseSmc2Entries(entries, "synthetic.smc2");
+    expect(res.models).toHaveLength(1);
+    expect(res.models[0].cadObjs).toHaveLength(1);
+    expect(res.models[0].cadObjs[0].norm).toContain("active-id-1");
+    expect(res.shapeScripts).toBe(1);
+  });
+});

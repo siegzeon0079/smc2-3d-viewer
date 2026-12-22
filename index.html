@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SMC2 3D Viewer (Z-Up / W618 Z-Y-Z Euler)</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">3D</div>
+      <div>
+        <div class="brand-title">SMC2 3D Viewer</div>
+        <div id="projectSubtitle" class="brand-sub">Synthetic Demo · XYZUpwardRotation (Z-Up, mm)</div>
+      </div>
+    </div>
+
+    <div class="toolbar-actions">
+      <label class="btn btn-primary">
+        <span>Open .smc2 / .zip</span>
+        <input id="fileInput" type="file" accept=".smc2,.zip" class="hidden-input" />
+      </label>
+      <button id="btnLoadDemo" type="button" class="btn">Demo Scene</button>
+      <div class="cam-group">
+        <button id="camIso" type="button">Iso</button>
+        <button id="camTop" type="button">Top +Z</button>
+        <button id="camFront" type="button">Front</button>
+        <button id="camSide" type="button">Side</button>
+        <button id="camFit" type="button" class="btn-accent">Fit</button>
+      </div>
+      <button id="btnTogglePanel" type="button" class="btn">Inspector</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <main id="dropZone" class="viewport-wrap">
+      <div id="viewport"></div>
+
+      <div class="hud-badge">
+        <span><span class="dot dot-x"></span>+X</span>
+        <span><span class="dot dot-y"></span>+Y</span>
+        <span><span class="dot dot-z"></span>+Z Up</span>
+        <span>|</span>
+        <span id="statsBadge" class="mono">0 tris</span>
+      </div>
+
+      <div class="hud-hint">
+        Drag &amp; drop any <strong>.smc2</strong> or <strong>.zip</strong> bundle here (100% local in browser).
+        Drag to orbit · Right-drag / Shift+drag to pan · Scroll to zoom.
+      </div>
+
+      <div id="loadingOverlay" class="overlay hidden">
+        <div class="modal-box">
+          <div id="loadingTitle" class="brand-title">Loading .smc2 archive...</div>
+          <div id="loadingDetail" class="brand-sub">Unzipping project entries...</div>
+          <div class="progress-track">
+            <div id="loadingBar" class="progress-bar" style="width: 10%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="zipPickerModal" class="overlay hidden">
+        <div class="modal-box">
+          <div class="section-row">
+            <div>
+              <div class="brand-title">Select a .smc2 Project</div>
+              <div id="zipPickerSubtitle" class="brand-sub">Multiple .smc2 files found in ZIP</div>
+            </div>
+            <button id="btnZipPickerCancel" type="button" class="btn btn-sm">Cancel</button>
+          </div>
+          <div id="zipPickerList" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;"></div>
+        </div>
+      </div>
+
+      <div id="toast" class="toast hidden"></div>
+    </main>
+
+    <aside id="inspectorPanel" class="inspector">
+      <div class="tabs">
+        <button id="tabControls" type="button" class="tab-btn active">Axes &amp; I/O</button>
+        <button id="tabScene" type="button" class="tab-btn">Scene</button>
+        <button id="tabEuler" type="button" class="tab-btn">Z-Y-Z Lab</button>
+      </div>
+
+      <div id="paneControls" class="pane">
+        <div class="section-row">
+          <span class="section-label">Kinematic Controls</span>
+          <div style="display:flex;gap:6px;">
+            <button id="btnDemoSweep" type="button" class="btn btn-sm btn-emerald">Play Sweep</button>
+            <button id="btnResetAxes" type="button" class="btn btn-sm">Reset</button>
+          </div>
+        </div>
+        <div id="controlsList" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <div id="paneScene" class="pane hidden">
+        <div>
+          <div class="section-label" style="margin-bottom:8px;">Viewport Helpers</div>
+          <div class="grid-2">
+            <label class="chk-pill"><input id="chkGrid" type="checkbox" checked /> XY Grid</label>
+            <label class="chk-pill"><input id="chkAxes" type="checkbox" checked /> World Axes</label>
+            <label class="chk-pill"><input id="chkPivots" type="checkbox" checked /> Rotate Pivots</label>
+            <label class="chk-pill"><input id="chkWireframe" type="checkbox" /> Wireframe</label>
+          </div>
+        </div>
+
+        <div>
+          <div class="section-label" style="margin-bottom:6px;">Parsed Metadata</div>
+          <div id="metaSummary" class="card mono" style="font-size:11px;"></div>
+        </div>
+
+        <div>
+          <div class="section-label" style="margin-bottom:6px;">Models &amp; Parts</div>
+          <div id="sceneTree" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+      </div>
+
+      <div id="paneEuler" class="pane hidden">
+        <div class="card" style="font-size:12px;">
+          <div style="font-weight:600;color:#7dd3fc;">W618-E1-10 Intrinsic Z-Y-Z Euler</div>
+          <div class="mono" style="font-size:11px;color:#94a3b8;">R = Rz(yaw) · Ry(pitch) · Rz(roll)</div>
+          <div style="font-size:11px;color:#94a3b8;">Adjust the selected model's LocalPosition in mm &amp; degrees.</div>
+        </div>
+
+        <div>
+          <label for="eulerModelSelect" class="section-label" style="display:block;margin-bottom:4px;">Target Model</label>
+          <select id="eulerModelSelect" class="select-input"></select>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <button id="presetZero" type="button" class="btn btn-sm">Identity (0,0,0)</button>
+          <button id="presetCkd" type="button" class="btn btn-sm btn-accent">+90° X (-90, 90, 90)</button>
+          <button id="presetRotZ" type="button" class="btn btn-sm">+90° Z (90, 0, 0)</button>
+          <button id="presetRestorePose" type="button" class="btn btn-sm btn-amber">File Pose</button>
+        </div>
+
+        <div id="eulerSliders" style="display:flex;flex-direction:column;gap:8px;"></div>
+
+        <div class="card mono" style="font-size:11px;">
+          <div style="color:#94a3b8;">Quaternion (x, y, z, w):</div>
+          <div id="quatReadout" style="color:#7dd3fc;word-break:break-all;">0.0000, 0.0000, 0.0000, 1.0000</div>
+          <div style="color:#94a3b8;margin-top:4px;">Local Axes in World:</div>
+          <div id="basisReadout" style="white-space:pre;"></div>
+        </div>
+      </div>
+
+      <div class="footer-note">
+        Visual / educational tooling only — not safety-rated.
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="/src/viewer.js"></script>
+</body>
+</html>

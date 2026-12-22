@@ -1,0 +1,1041 @@
+import "./style.css";
+import * as THREE from "three";
+import {
+  applyControlValue,
+  applyPoseToObject,
+  applyTransform3DToObject,
+  computeAxisBounds,
+  getRotateSign,
+  parsePoseValue,
+  zyzEulerDegToQuaternion
+} from "./kinematics.js";
+import { buildObjGroup, parseMtlBytes } from "./obj_scanner.js";
+import { inspectOuterZip, parseSmc2Entries, unzipBytes } from "./smc2_parser.js";
+
+const viewportEl = document.getElementById("viewport");
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1120);
+
+const camera = new THREE.PerspectiveCamera(40, 1, 1, 50000);
+camera.up.set(0, 0, 1);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+viewportEl.appendChild(renderer.domElement);
+
+const hemiLight = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 0.75);
+hemiLight.position.set(0, 0, 1000);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+keyLight.position.set(600, -800, 1200);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+fillLight.position.set(-700, 600, 400);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0xf8fafc, 0.3);
+rimLight.position.set(0, 900, -300);
+scene.add(rimLight);
+
+const gridHelper = new THREE.GridHelper(1200, 24, 0x334155, 0x1e293b);
+gridHelper.rotation.x = Math.PI / 2;
+scene.add(gridHelper);
+
+const worldAxes = new THREE.AxesHelper(220);
+scene.add(worldAxes);
+
+const contentRoot = new THREE.Group();
+scene.add(contentRoot);
+
+const orbit = {
+  target: new THREE.Vector3(0, 0, 120),
+  radius: 950,
+  theta: -Math.PI * 0.28,
+  phi: Math.PI * 0.34,
+  dragging: false,
+  mode: "orbit",
+  lastX: 0,
+  lastY: 0
+};
+
+function updateCamera() {
+  const sinPhi = Math.sin(orbit.phi);
+  camera.position.set(
+    orbit.target.x + orbit.radius * sinPhi * Math.cos(orbit.theta),
+    orbit.target.y + orbit.radius * sinPhi * Math.sin(orbit.theta),
+    orbit.target.z + orbit.radius * Math.cos(orbit.phi)
+  );
+  camera.up.set(0, 0, 1);
+  camera.lookAt(orbit.target);
+}
+
+function fitCameraToObject(obj) {
+  const box = new THREE.Box3().setFromObject(obj);
+  if (box.isEmpty()) {
+    orbit.target.set(0, 0, 100);
+    orbit.radius = 900;
+    updateCamera();
+    return;
+  }
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  box.getCenter(center);
+  box.getSize(size);
+  const maxDim = Math.max(size.x, size.y, size.z, 80);
+  orbit.target.copy(center);
+  orbit.radius = maxDim * 1.9;
+  camera.near = Math.max(0.5, maxDim * 0.002);
+  camera.far = Math.max(25000, maxDim * 40);
+  camera.updateProjectionMatrix();
+
+  const gridScale = Math.max(0.4, Math.min(8, maxDim / 500));
+  gridHelper.scale.set(gridScale, gridScale, gridScale);
+  worldAxes.scale.setScalar(Math.max(0.3, Math.min(4, maxDim / 350)));
+  updateCamera();
+}
+
+function panCamera(dx, dy) {
+  const forward = new THREE.Vector3().subVectors(orbit.target, camera.position).normalize();
+  const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+  const scale = orbit.radius * 0.0014;
+  orbit.target.addScaledVector(right, -dx * scale);
+  orbit.target.addScaledVector(up, dy * scale);
+  updateCamera();
+}
+
+viewportEl.addEventListener("contextmenu", (e) => e.preventDefault());
+viewportEl.addEventListener("pointerdown", (e) => {
+  orbit.dragging = true;
+  orbit.mode = e.button === 2 || e.button === 1 || e.shiftKey ? "pan" : "orbit";
+  orbit.lastX = e.clientX;
+  orbit.lastY = e.clientY;
+  try {
+    viewportEl.setPointerCapture(e.pointerId);
+  } catch {
+    // Pointer capture may fail if pointer is already released
+  }
+});
+viewportEl.addEventListener("pointermove", (e) => {
+  if (!orbit.dragging) return;
+  const dx = e.clientX - orbit.lastX;
+  const dy = e.clientY - orbit.lastY;
+  orbit.lastX = e.clientX;
+  orbit.lastY = e.clientY;
+  if (orbit.mode === "pan") {
+    panCamera(dx, dy);
+  } else {
+    orbit.theta -= dx * 0.0065;
+    orbit.phi = Math.max(0.04, Math.min(Math.PI - 0.04, orbit.phi - dy * 0.0065));
+    updateCamera();
+  }
+});
+viewportEl.addEventListener("pointerup", () => { orbit.dragging = false; });
+viewportEl.addEventListener("pointercancel", () => { orbit.dragging = false; });
+viewportEl.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const factor = e.deltaY > 0 ? 1.12 : 0.89;
+  orbit.radius = Math.max(15, Math.min(30000, orbit.radius * factor));
+  updateCamera();
+}, { passive: false });
+
+function resizeRenderer() {
+  const w = viewportEl.clientWidth || 1;
+  const h = viewportEl.clientHeight || 1;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h, false);
+}
+window.addEventListener("resize", resizeRenderer);
+
+const state = {
+  projectName: "",
+  models: [],
+  primitives: [],
+  controls: [],
+  totalTris: 0,
+  totalVerts: 0,
+  cadCount: 0,
+  hasHulobj: false,
+  shapeScripts: 0,
+  selectedModelIdx: 0,
+  sweepActive: false,
+  sweepTime: 0,
+  wireframe: false
+};
+
+function clearCurrentScene() {
+  state.sweepActive = false;
+  state.sweepTime = 0;
+  document.getElementById("btnDemoSweep").textContent = "Play Sweep";
+  while (contentRoot.children.length > 0) {
+    const child = contentRoot.children[0];
+    contentRoot.remove(child);
+    child.traverse((n) => {
+      if (n.geometry) n.geometry.dispose();
+      if (n.material) {
+        if (Array.isArray(n.material)) n.material.forEach((m) => m.dispose());
+        else n.material.dispose();
+      }
+    });
+  }
+  state.models = [];
+  state.primitives = [];
+  state.controls = [];
+  state.totalTris = 0;
+  state.totalVerts = 0;
+  state.cadCount = 0;
+  state.hasHulobj = false;
+  state.shapeScripts = 0;
+  state.selectedModelIdx = 0;
+}
+
+function addPivotMarker(parentGroup, pivotVec) {
+  const marker = new THREE.Group();
+  marker.position.copy(pivotVec);
+  const axes = new THREE.AxesHelper(45);
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(14, 18, 28),
+    new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide })
+  );
+  marker.add(axes, ring);
+  marker.userData.isPivotHelper = true;
+  marker.visible = document.getElementById("chkPivots").checked;
+  parentGroup.add(marker);
+}
+
+function applyWireframe(enabled) {
+  state.wireframe = enabled;
+  contentRoot.traverse((n) => {
+    if (n.isMesh && n.material && !n.userData.isPivotHelper) {
+      n.material.wireframe = enabled;
+    }
+  });
+}
+
+function showLoading(title, detail, pct) {
+  document.getElementById("loadingOverlay").classList.remove("hidden");
+  document.getElementById("loadingTitle").textContent = title;
+  document.getElementById("loadingDetail").textContent = detail;
+  document.getElementById("loadingBar").style.width = `${pct}%`;
+}
+
+function hideLoading() {
+  document.getElementById("loadingOverlay").classList.add("hidden");
+}
+
+let toastTimer = null;
+function showToast(msg, kind = "ok") {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.className = `toast ${kind}`;
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 4500);
+}
+
+function pickSmc2FromZip(zipName, smc2Names, entries) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById("zipPickerModal");
+    const listEl = document.getElementById("zipPickerList");
+    const subEl = document.getElementById("zipPickerSubtitle");
+    const cancelBtn = document.getElementById("btnZipPickerCancel");
+    subEl.textContent = `${zipName} (${smc2Names.length} .smc2 files)`;
+    listEl.innerHTML = "";
+    modal.classList.remove("hidden");
+
+    const finish = (val) => {
+      modal.classList.add("hidden");
+      cancelBtn.onclick = null;
+      resolve(val);
+    };
+    cancelBtn.onclick = () => finish(null);
+
+    smc2Names.forEach((rawPath, idx) => {
+      const baseName = rawPath.replace(/\\/g, "/").split("/").pop();
+      const mb = ((entries[rawPath] ? entries[rawPath].length : 0) / (1024 * 1024)).toFixed(2);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "zip-item";
+      btn.innerHTML = `<span class="truncate"><span class="mono" style="color:#94a3b8;margin-right:6px;">${idx + 1}.</span>${baseName}</span><span class="mono" style="color:#7dd3fc;flex-shrink:0;">${mb} MB</span>`;
+      btn.addEventListener("click", () => finish(rawPath));
+      listEl.appendChild(btn);
+    });
+  });
+}
+
+function loadSyntheticDemo() {
+  clearCurrentScene();
+  state.projectName = "Synthetic Demo (W618-E1-10 Reference)";
+  state.cadCount = 5;
+  state.shapeScripts = 1;
+
+  const metalDark = () => new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.45 });
+  const metalLight = () => new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.5, roughness: 0.35 });
+  const accentBlue = () => new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.25, roughness: 0.4 });
+  const accentAmber = () => new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.3, roughness: 0.4 });
+  const accentEmerald = () => new THREE.MeshStandardMaterial({ color: 0x10b981, metalness: 0.2, roughness: 0.5 });
+
+  function makeBox(w, d, h, mat, x, y, zBottom) {
+    const g = new THREE.BoxGeometry(w, d, h);
+    g.translate(0, 0, h / 2);
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(x, y, zBottom);
+    return m;
+  }
+
+  function makeCyl(r, h, mat, x, y, zBottom) {
+    const g = new THREE.CylinderGeometry(r, r, h, 32);
+    g.rotateX(Math.PI / 2);
+    g.translate(0, 0, h / 2);
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(x, y, zBottom);
+    return m;
+  }
+
+  const modelRoot = new THREE.Group();
+  const basePose = { X: 0, Y: 0, Z: 0, Yaw: 0, Pitch: 0, Roll: 0 };
+  applyPoseToObject(modelRoot, basePose);
+  contentRoot.add(modelRoot);
+
+  const baseGroup = new THREE.Group();
+  baseGroup.add(
+    makeBox(420, 320, 22, metalDark(), 0, 0, 0),
+    makeBox(400, 24, 20, metalLight(), 0, -110, 22),
+    makeBox(400, 24, 20, metalLight(), 0, 110, 22)
+  );
+  modelRoot.add(baseGroup);
+
+  const xGroup = new THREE.Group();
+  xGroup.add(
+    makeBox(64, 270, 24, accentBlue(), 0, 0, 42),
+    makeBox(26, 260, 18, metalLight(), 0, 0, 66)
+  );
+  modelRoot.add(xGroup);
+
+  const yGroup = new THREE.Group();
+  yGroup.add(
+    makeBox(56, 66, 175, metalDark(), 0, 0, 84),
+    makeBox(18, 22, 165, metalLight(), 32, 0, 90)
+  );
+  xGroup.add(yGroup);
+
+  const zGroup = new THREE.Group();
+  zGroup.add(
+    makeBox(54, 48, 36, accentBlue(), 48, 0, 200),
+    makeCyl(16, 48, metalLight(), 64, 0, 152)
+  );
+  yGroup.add(zGroup);
+
+  const pivotPos = new THREE.Vector3(64, 0, 152);
+  const thetaPivot = new THREE.Group();
+  thetaPivot.position.copy(pivotPos);
+  const thetaInner = new THREE.Group();
+  thetaInner.position.copy(pivotPos).negate();
+  thetaInner.add(
+    makeCyl(22, 14, accentAmber(), 64, 0, 138),
+    makeBox(52, 14, 10, accentAmber(), 64, 0, 128),
+    makeBox(10, 10, 28, metalLight(), 43, 0, 100),
+    makeBox(10, 10, 28, metalLight(), 85, 0, 100)
+  );
+  thetaPivot.add(thetaInner);
+  addPivotMarker(thetaPivot, new THREE.Vector3(0, 0, 0));
+  zGroup.add(thetaPivot);
+
+  const primWorkpiece = makeBox(60, 60, 24, accentEmerald(), 64, 0, 22);
+  const primCylinder = makeCyl(
+    18,
+    36,
+    new THREE.MeshStandardMaterial({ color: 0xa855f7, metalness: 0.2, roughness: 0.45 }),
+    -110,
+    75,
+    22
+  );
+  contentRoot.add(primWorkpiece, primCylinder);
+
+  state.primitives.push(
+    { id: "prim_box", name: "Box: Workpiece_0 (bottom-face +Z)", type: "Box", obj: primWorkpiece },
+    { id: "prim_cyl", name: "Cylinder: Post_0 (bottom-face +Z)", type: "Cylinder", obj: primCylinder }
+  );
+
+  const controls = [
+    { id: "demo_x", label: "MC_AxisX", type: "linear", unit: "mm", min: -140, max: 140, value: 0, dir: [1, 0, 0], target: xGroup },
+    { id: "demo_y", label: "MC_AxisY", type: "linear", unit: "mm", min: -95, max: 95, value: 0, dir: [0, 1, 0], target: yGroup },
+    { id: "demo_z", label: "MC_AxisZ (Arrow -Z)", type: "linear", unit: "mm", min: 0, max: 75, value: 0, dir: [0, 0, -1], target: zGroup },
+    { id: "demo_r", label: "MC_AxisR (Theta)", type: "rotate", unit: "deg", min: -180, max: 180, value: 0, rotSign: 1, target: thetaPivot }
+  ];
+
+  state.models.push({
+    id: "demo_xyzr",
+    name: "XYZUpwardRotation_Demo",
+    mechaType: "XYZUpwardRotation",
+    rootGroup: modelRoot,
+    basePose: { ...basePose },
+    currentPose: { ...basePose },
+    parts: [
+      { name: "Base", obj: baseGroup, tris: 36 },
+      { name: "X", obj: xGroup, tris: 24 },
+      { name: "Y", obj: yGroup, tris: 24 },
+      { name: "Z", obj: zGroup, tris: 76 },
+      { name: "Theta", obj: thetaPivot, tris: 112 }
+    ],
+    controls
+  });
+  state.controls = controls;
+  state.totalTris = 316;
+  state.totalVerts = 632;
+
+  document.getElementById("projectSubtitle").textContent = "Synthetic Demo · XYZUpwardRotation (Z-Up, mm)";
+  refreshUI();
+  fitCameraToObject(contentRoot);
+}
+
+async function loadSmc2File(file) {
+  showLoading("Reading " + file.name + "...", "Unzipping archive in browser...", 12);
+  try {
+    const u8 = new Uint8Array(await file.arrayBuffer());
+    let entries = await unzipBytes(u8);
+    let displayName = file.name;
+
+    const outer = inspectOuterZip(entries);
+    if (outer.kind === "zip_single" || outer.kind === "zip_multi") {
+      let chosen = outer.smc2Names[0];
+      if (outer.kind === "zip_multi") {
+        hideLoading();
+        chosen = await pickSmc2FromZip(file.name, outer.smc2Names, entries);
+        if (!chosen) return;
+      }
+      displayName = chosen.replace(/\\/g, "/").split("/").pop();
+      showLoading("Unwrapping " + displayName + "...", "Extracting inner .smc2 from ZIP bundle...", 22);
+      entries = await unzipBytes(entries[chosen]);
+    }
+
+    showLoading("Parsing 3D metadata...", displayName, 32);
+    const parsedArchive = parseSmc2Entries(entries, displayName);
+    if (
+      parsedArchive.models.length === 0 &&
+      parsedArchive.primitives.length === 0 &&
+      parsedArchive.cadObjCount === 0
+    ) {
+      hideLoading();
+      showToast("No embedded 3D simulation data found in " + displayName, "warn");
+      return;
+    }
+
+    clearCurrentScene();
+    state.projectName = displayName;
+    state.cadCount = parsedArchive.cadCount;
+    state.hasHulobj = parsedArchive.hasHulobj;
+    state.shapeScripts = parsedArchive.shapeScripts;
+
+    const partColors = [0x94a3b8, 0x38bdf8, 0x60a5fa, 0x818cf8, 0xf59e0b, 0x34d399];
+    const totalModels = Math.max(parsedArchive.models.length, 1);
+
+    for (let mi = 0; mi < parsedArchive.models.length; mi++) {
+      const pm = parsedArchive.models[mi];
+      const modelRoot = new THREE.Group();
+      const basePose = parsePoseValue(pm.md.local_position || pm.md.world_position);
+      applyPoseToObject(modelRoot, basePose);
+      contentRoot.add(modelRoot);
+
+      const partMap = new Map();
+      const partList = [];
+
+      for (let oi = 0; oi < pm.cadObjs.length; oi++) {
+        const objEntry = pm.cadObjs[oi];
+        const stem = objEntry.norm.split("/").pop().replace(/\.obj$/i, "");
+        const pct = 35 + Math.round(((mi + (oi + 1) / Math.max(pm.cadObjs.length, 1)) / totalModels) * 55);
+        showLoading(`Parsing meshes (${oi + 1}/${pm.cadObjs.length})`, `${pm.name} → ${stem}.obj`, pct);
+        await new Promise((r) => setTimeout(r, 0));
+
+        const mtlKey = objEntry.lower.replace(/\.obj$/i, ".mtl");
+        const mtlBytes = parsedArchive.cadMtlFiles.get(mtlKey);
+        const mtlMap = mtlBytes ? parseMtlBytes(mtlBytes) : null;
+        const parsed = buildObjGroup(entries[objEntry.rawName], mtlMap, partColors[oi % partColors.length]);
+        state.totalTris += parsed.triCount;
+        state.totalVerts += parsed.vertCount;
+
+        const holder = new THREE.Group();
+        holder.add(parsed.group);
+        partMap.set(stem.toLowerCase(), { name: stem, obj: holder, tris: parsed.triCount });
+        partList.push({ name: stem, obj: holder, tris: parsed.triCount });
+      }
+
+      const mecha = (pm.md.mecha_type || "").toLowerCase();
+      const modelControls = [];
+      const findPart = (candidates) => {
+        for (const c of candidates) {
+          if (partMap.has(c)) return partMap.get(c);
+        }
+        for (const [k, v] of partMap.entries()) {
+          for (const c of candidates) {
+            if (k.includes(c)) return v;
+          }
+        }
+        return null;
+      };
+
+      const pBase = findPart(["base"]);
+      const pTable = findPart(["table", "slider", "work", "rod", "moving"]);
+      const pX = findPart(["x", "xaxis", "x_axis"]);
+      const pY = findPart(["y", "yaxis", "y_axis"]);
+      const pZ = findPart(["z", "zaxis", "z_axis"]);
+      const pTheta = findPart(["theta", "rot", "r", "spindle"]);
+
+      const attached = new Set();
+      const attach = (parent, part) => {
+        if (!part || attached.has(part.name)) return null;
+        parent.add(part.obj);
+        attached.add(part.name);
+        return part.obj;
+      };
+
+      if (pBase) attach(modelRoot, pBase);
+
+      const getDir = (idx, keyHint, fallback) => {
+        const dirs = pm.md.move_directions || [];
+        if (keyHint) {
+          const found = dirs.find((d) => (d.key || "").toLowerCase().includes(keyHint));
+          if (found) return found.direction;
+        }
+        if (dirs[idx]) return dirs[idx].direction;
+        return fallback;
+      };
+
+      const getVarName = (idx, fallback) => {
+        const v = (pm.md.variables || [])[idx];
+        return v && v.name ? v.name : fallback;
+      };
+
+      if (mecha.includes("aircylinder")) {
+        const mover = attach(modelRoot, pTable || partList.find((p) => !attached.has(p.name)));
+        const stroke = parseFloat(pm.md.properties.Stroke || pm.md.properties.Travel) || 100;
+        const dir = getDir(0, "", [0, 0, 1]);
+        if (mover) {
+          modelControls.push({
+            id: `${pm.entity_id}_cyl`,
+            label: `${pm.name} (Push / Pull)`,
+            type: "bool_stroke",
+            unit: "mm",
+            min: 0,
+            max: stroke,
+            value: 0,
+            targetValue: 0,
+            dir,
+            target: mover
+          });
+        }
+      } else if (pX || pY || pZ || pTheta) {
+        let parent = modelRoot;
+        let varIdx = 0;
+
+        if (pX) {
+          const dirX = getDir(0, "x", [1, 0, 0]);
+          const bX = computeAxisBounds(pBase ? pBase.obj : parent, pX.obj, dirX, 200);
+          const g = attach(parent, pX);
+          parent = g;
+          modelControls.push({
+            id: `${pm.entity_id}_x`,
+            label: getVarName(varIdx++, `${pm.name}.X`),
+            type: "linear",
+            unit: "mm",
+            min: bX.min,
+            max: bX.max,
+            value: 0,
+            dir: dirX,
+            target: g
+          });
+        }
+        if (pY) {
+          const dirY = getDir(1, "y", [0, 1, 0]);
+          const bY = computeAxisBounds(pX ? pX.obj : (pBase ? pBase.obj : parent), pY.obj, dirY, 200);
+          const g = attach(parent, pY);
+          parent = g;
+          modelControls.push({
+            id: `${pm.entity_id}_y`,
+            label: getVarName(varIdx++, `${pm.name}.Y`),
+            type: "linear",
+            unit: "mm",
+            min: bY.min,
+            max: bY.max,
+            value: 0,
+            dir: dirY,
+            target: g
+          });
+        }
+        if (pZ) {
+          const dirZ = getDir(2, "z", [0, 0, -1]);
+          const bZ = computeAxisBounds(pY ? pY.obj : (pX ? pX.obj : parent), pZ.obj, dirZ, 120);
+          const g = attach(parent, pZ);
+          parent = g;
+          modelControls.push({
+            id: `${pm.entity_id}_z`,
+            label: getVarName(varIdx++, `${pm.name}.Z`),
+            type: "linear",
+            unit: "mm",
+            min: bZ.min,
+            max: bZ.max,
+            value: 0,
+            dir: dirZ,
+            target: g
+          });
+        }
+        if (pTheta) {
+          const rotAxis = (pm.md.rotate_axes || [])[0];
+          const pivot = new THREE.Vector3(
+            rotAxis ? Number(rotAxis.X) || 0 : 0,
+            rotAxis ? Number(rotAxis.Y) || 0 : 0,
+            rotAxis ? Number(rotAxis.Z) || 0 : 0
+          );
+          const pivotGroup = new THREE.Group();
+          pivotGroup.position.copy(pivot);
+          pTheta.obj.position.copy(pivot).negate();
+          pivotGroup.add(pTheta.obj);
+          attached.add(pTheta.name);
+          addPivotMarker(pivotGroup, new THREE.Vector3(0, 0, 0));
+          parent.add(pivotGroup);
+
+          const rotVar = (pm.md.variables || []).find((v) => v.is_rotate);
+          const rotSign = getRotateSign(pm.md.properties);
+          const dirTag = rotSign < 0 ? " [CW]" : " [CCW]";
+          modelControls.push({
+            id: `${pm.entity_id}_r`,
+            label: ((rotVar && rotVar.name) || getVarName(varIdx++, `${pm.name}.Theta`)) + dirTag,
+            type: "rotate",
+            unit: "deg",
+            min: -180,
+            max: 180,
+            value: 0,
+            rotSign,
+            target: pivotGroup
+          });
+        }
+      } else if (pTable) {
+        const dir0 = getDir(0, "", [0, 1, 0]);
+        const b0 = computeAxisBounds(pBase ? pBase.obj : modelRoot, pTable.obj, dir0, 250);
+        const g = attach(modelRoot, pTable);
+        modelControls.push({
+          id: `${pm.entity_id}_axis0`,
+          label: getVarName(0, `${pm.name}.Axis`),
+          type: "linear",
+          unit: "mm",
+          min: b0.min,
+          max: b0.max,
+          value: 0,
+          dir: dir0,
+          target: g
+        });
+      }
+
+      for (const part of partList) {
+        if (!attached.has(part.name)) {
+          modelRoot.add(part.obj);
+          attached.add(part.name);
+        }
+      }
+
+      state.models.push({
+        id: pm.entity_id || `model_${mi}`,
+        name: pm.name,
+        mechaType: pm.md.mecha_type || "Unknown",
+        rootGroup: modelRoot,
+        basePose: { ...basePose },
+        currentPose: { ...basePose },
+        parts: partList,
+        controls: modelControls
+      });
+      state.controls.push(...modelControls);
+    }
+
+    for (let pi = 0; pi < parsedArchive.primitives.length; pi++) {
+      const prim = parsedArchive.primitives[pi];
+      const gInfo = prim.geom || { width: 30, depth: 30, height: 30, radius: 12, visible: true };
+      if (prim.type.toLowerCase() === "caddata" && gInfo.objBytes) {
+        showLoading(`Parsing CadData (${pi + 1}/${parsedArchive.primitives.length})`, prim.name, 93);
+        await new Promise((r) => setTimeout(r, 0));
+        const mtlMap = gInfo.mtlBytes ? parseMtlBytes(gInfo.mtlBytes) : null;
+        const parsed = buildObjGroup(gInfo.objBytes, mtlMap, 0x94a3b8);
+        state.totalTris += parsed.triCount;
+        state.totalVerts += parsed.vertCount;
+
+        const outerGroup = new THREE.Group();
+        const drawGroup = new THREE.Group();
+        drawGroup.add(parsed.group);
+        if (gInfo.drawTransform) applyTransform3DToObject(drawGroup, gInfo.drawTransform);
+        outerGroup.add(drawGroup);
+        if (gInfo.offsetTransform) applyTransform3DToObject(outerGroup, gInfo.offsetTransform);
+        else if (gInfo.local_position) applyPoseToObject(outerGroup, gInfo.local_position);
+        outerGroup.visible = gInfo.visible !== false;
+        contentRoot.add(outerGroup);
+        state.primitives.push({
+          id: prim.entity_id,
+          name: `CadData: ${prim.name} (${parsed.triCount.toLocaleString()} △)`,
+          type: prim.type,
+          obj: outerGroup
+        });
+        continue;
+      }
+
+      let geo;
+      if (prim.type.toLowerCase().includes("cylinder")) {
+        const h = gInfo.height || 20;
+        geo = new THREE.CylinderGeometry(gInfo.radius || 12, gInfo.radius || 12, h, 28);
+        geo.rotateX(Math.PI / 2);
+        geo.translate(0, 0, h / 2);
+      } else {
+        const h = gInfo.height || 30;
+        geo = new THREE.BoxGeometry(gInfo.width || 30, gInfo.depth || 30, h);
+        geo.translate(0, 0, h / 2);
+      }
+      const matColor = gInfo.argb
+        ? new THREE.Color(gInfo.argb.r, gInfo.argb.g, gInfo.argb.b)
+        : new THREE.Color(0x10b981);
+      const matOpacity = gInfo.argb ? gInfo.argb.opacity : 1.0;
+      const mesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({
+          color: matColor,
+          metalness: 0.18,
+          roughness: 0.48,
+          transparent: matOpacity < 0.99,
+          opacity: matOpacity
+        })
+      );
+      if (gInfo.offsetTransform) applyTransform3DToObject(mesh, gInfo.offsetTransform);
+      else if (gInfo.local_position) applyPoseToObject(mesh, gInfo.local_position);
+      mesh.visible = gInfo.visible !== false;
+      contentRoot.add(mesh);
+      state.primitives.push({
+        id: prim.entity_id,
+        name: `${prim.type}: ${prim.name}`,
+        type: prim.type,
+        obj: mesh
+      });
+    }
+
+    applyWireframe(state.wireframe);
+    document.getElementById("projectSubtitle").textContent =
+      `${displayName} · ${state.models.length} model(s), ${state.controls.length} control(s)`;
+    refreshUI();
+    fitCameraToObject(contentRoot);
+    hideLoading();
+    showToast(`Loaded ${displayName} (${state.totalTris.toLocaleString()} tris)`, "ok");
+  } catch (err) {
+    hideLoading();
+    showToast("Failed to load archive: " + (err && err.message ? err.message : String(err)), "err");
+  }
+}
+
+function refreshUI() {
+  document.getElementById("statsBadge").textContent = `${state.totalTris.toLocaleString()} tris`;
+
+  const controlsEl = document.getElementById("controlsList");
+  controlsEl.innerHTML = "";
+  if (state.controls.length === 0) {
+    controlsEl.innerHTML = `<div class="card" style="font-size:12px;color:#94a3b8;">No movable axes or I/O variables detected in this archive.</div>`;
+  } else {
+    state.controls.forEach((ctrl) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      if (ctrl.type === "bool_stroke") {
+        card.innerHTML = `
+          <div class="section-row" style="font-size:12px;">
+            <span class="truncate">${ctrl.label}</span>
+            <span id="val_${ctrl.id}" class="mono" style="color:#7dd3fc;">${ctrl.value.toFixed(1)} mm</span>
+          </div>
+          <div class="grid-2">
+            <button type="button" data-action="retract" class="btn btn-sm">Pull (0 mm)</button>
+            <button type="button" data-action="extend" class="btn btn-sm btn-primary">Push (${ctrl.max} mm)</button>
+          </div>
+        `;
+        card.querySelector('[data-action="retract"]').addEventListener("click", () => { ctrl.targetValue = 0; });
+        card.querySelector('[data-action="extend"]').addEventListener("click", () => { ctrl.targetValue = ctrl.max; });
+      } else {
+        const badge = ctrl.type === "rotate"
+          ? `<span class="badge-rot mono">ROT</span>`
+          : `<span class="badge-lin mono">LIN</span>`;
+        card.innerHTML = `
+          <div class="section-row" style="font-size:12px;">
+            <div style="display:flex;align-items:center;gap:6px;min-width:0;">${badge}<span class="truncate">${ctrl.label}</span></div>
+            <span id="val_${ctrl.id}" class="mono" style="color:#7dd3fc;flex-shrink:0;">${ctrl.value.toFixed(1)} ${ctrl.unit}</span>
+          </div>
+          <input id="rng_${ctrl.id}" type="range" min="${ctrl.min}" max="${ctrl.max}" step="0.5" value="${ctrl.value}" />
+          <div class="range-scale mono">
+            <span>${ctrl.min}</span><span>${Math.round((ctrl.min + ctrl.max) / 2)}</span><span>${ctrl.max} ${ctrl.unit}</span>
+          </div>
+        `;
+        const rng = card.querySelector("input");
+        rng.addEventListener("input", () => {
+          const v = parseFloat(rng.value) || 0;
+          applyControlValue(ctrl, v);
+          const lbl = document.getElementById("val_" + ctrl.id);
+          if (lbl) lbl.textContent = `${v.toFixed(1)} ${ctrl.unit}`;
+        });
+      }
+      controlsEl.appendChild(card);
+    });
+  }
+
+  document.getElementById("metaSummary").innerHTML = `
+    <div>File: <span style="color:#f1f5f9;">${state.projectName}</span></div>
+    <div>Models: <span style="color:#7dd3fc;">${state.models.length}</span> · Primitives: <span style="color:#6ee7b7;">${state.primitives.length}</span></div>
+    <div>CAD entries: ${state.cadCount} · .hulobj: ${state.hasHulobj ? "yes" : "no"}</div>
+    <div>ShapeScripts: ${state.shapeScripts} · Tris: ${state.totalTris.toLocaleString()}</div>
+  `;
+
+  const treeEl = document.getElementById("sceneTree");
+  treeEl.innerHTML = "";
+  state.models.forEach((m) => {
+    const box = document.createElement("div");
+    box.className = "card";
+    const hdr = document.createElement("label");
+    hdr.className = "section-row";
+    hdr.style.fontSize = "12px";
+    hdr.style.cursor = "pointer";
+    hdr.innerHTML = `<span style="display:flex;align-items:center;gap:6px;min-width:0;"><input type="checkbox" checked /><strong class="truncate">${m.name}</strong></span><span class="mono" style="font-size:10px;color:#38bdf8;">${m.mechaType}</span>`;
+    hdr.querySelector("input").addEventListener("change", (e) => { m.rootGroup.visible = e.target.checked; });
+    box.appendChild(hdr);
+
+    m.parts.forEach((p) => {
+      const row = document.createElement("label");
+      row.className = "section-row";
+      row.style.paddingLeft = "14px";
+      row.style.fontSize = "11px";
+      row.style.color = "#cbd5e1";
+      row.style.cursor = "pointer";
+      row.innerHTML = `<span style="display:flex;align-items:center;gap:6px;" class="truncate"><input type="checkbox" checked />${p.name}</span><span class="mono" style="font-size:10px;color:#64748b;">${p.tris.toLocaleString()} △</span>`;
+      row.querySelector("input").addEventListener("change", (e) => { p.obj.visible = e.target.checked; });
+      box.appendChild(row);
+    });
+    treeEl.appendChild(box);
+  });
+
+  if (state.primitives.length > 0) {
+    const pBox = document.createElement("div");
+    pBox.className = "card";
+    pBox.innerHTML = `<div style="font-size:11px;font-weight:600;color:#6ee7b7;">AppMgr3D Primitives / CadData</div>`;
+    state.primitives.forEach((pr) => {
+      const row = document.createElement("label");
+      row.style.display = "flex";
+      row.style.alignItems = "center";
+      row.style.gap = "6px";
+      row.style.fontSize = "11px";
+      row.style.cursor = "pointer";
+      row.innerHTML = `<input type="checkbox" checked /> <span class="truncate">${pr.name}</span>`;
+      row.querySelector("input").addEventListener("change", (e) => { pr.obj.visible = e.target.checked; });
+      pBox.appendChild(row);
+    });
+    treeEl.appendChild(pBox);
+  }
+
+  const sel = document.getElementById("eulerModelSelect");
+  sel.innerHTML = "";
+  state.models.forEach((m, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = `${m.name} (${m.mechaType})`;
+    sel.appendChild(opt);
+  });
+  state.selectedModelIdx = 0;
+  renderEulerLab();
+}
+
+function updateEulerReadout(m) {
+  const q = zyzEulerDegToQuaternion(m.currentPose.Yaw, m.currentPose.Pitch, m.currentPose.Roll);
+  document.getElementById("quatReadout").textContent =
+    `${q.x.toFixed(4)}, ${q.y.toFixed(4)}, ${q.z.toFixed(4)}, ${q.w.toFixed(4)}`;
+  const vx = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  const vy = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  const vz = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+  const fmt = (v) => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)})`;
+  document.getElementById("basisReadout").textContent =
+    `+X' → ${fmt(vx)}\n+Y' → ${fmt(vy)}\n+Z' → ${fmt(vz)}`;
+}
+
+function renderEulerLab() {
+  const m = state.models[state.selectedModelIdx];
+  const container = document.getElementById("eulerSliders");
+  container.innerHTML = "";
+  if (!m) {
+    document.getElementById("quatReadout").textContent = "No model loaded";
+    document.getElementById("basisReadout").textContent = "";
+    return;
+  }
+
+  const fields = [
+    { key: "X", min: -1000, max: 1000, unit: "mm" },
+    { key: "Y", min: -1000, max: 1000, unit: "mm" },
+    { key: "Z", min: -500, max: 500, unit: "mm" },
+    { key: "Yaw", min: -180, max: 180, unit: "°" },
+    { key: "Pitch", min: 0, max: 180, unit: "°" },
+    { key: "Roll", min: -180, max: 180, unit: "°" }
+  ];
+
+  fields.forEach((f) => {
+    const val = m.currentPose[f.key] || 0;
+    const row = document.createElement("div");
+    row.innerHTML = `
+      <div class="section-row" style="font-size:11px;">
+        <span>${f.key}</span>
+        <span id="eul_val_${f.key}" class="mono" style="color:#7dd3fc;">${val.toFixed(1)}${f.unit}</span>
+      </div>
+      <input id="eul_rng_${f.key}" type="range" min="${f.min}" max="${f.max}" step="1" value="${Math.max(f.min, Math.min(f.max, val))}" />
+    `;
+    const rng = row.querySelector("input");
+    rng.addEventListener("input", () => {
+      m.currentPose[f.key] = parseFloat(rng.value) || 0;
+      applyPoseToObject(m.rootGroup, m.currentPose);
+      document.getElementById("eul_val_" + f.key).textContent = `${m.currentPose[f.key].toFixed(1)}${f.unit}`;
+      updateEulerReadout(m);
+    });
+    container.appendChild(row);
+  });
+  updateEulerReadout(m);
+}
+
+// Event bindings
+document.getElementById("fileInput").addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (file) loadSmc2File(file);
+  e.target.value = "";
+});
+
+const dropZone = document.getElementById("dropZone");
+dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("drop-active"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drop-active"));
+dropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropZone.classList.remove("drop-active");
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (file) loadSmc2File(file);
+});
+
+document.getElementById("btnLoadDemo").addEventListener("click", loadSyntheticDemo);
+const setCam = (theta, phi) => { orbit.theta = theta; orbit.phi = phi; updateCamera(); };
+document.getElementById("camIso").addEventListener("click", () => setCam(-Math.PI * 0.28, Math.PI * 0.34));
+document.getElementById("camTop").addEventListener("click", () => setCam(-Math.PI / 2, 0.04));
+document.getElementById("camFront").addEventListener("click", () => setCam(-Math.PI / 2, Math.PI / 2));
+document.getElementById("camSide").addEventListener("click", () => setCam(0, Math.PI / 2));
+document.getElementById("camFit").addEventListener("click", () => fitCameraToObject(contentRoot));
+document.getElementById("btnTogglePanel").addEventListener("click", () => {
+  document.getElementById("inspectorPanel").classList.toggle("hidden");
+  setTimeout(resizeRenderer, 20);
+});
+
+const tabs = [
+  { btn: "tabControls", pane: "paneControls" },
+  { btn: "tabScene", pane: "paneScene" },
+  { btn: "tabEuler", pane: "paneEuler" }
+];
+tabs.forEach((t) => {
+  document.getElementById(t.btn).addEventListener("click", () => {
+    tabs.forEach((o) => {
+      const active = o.btn === t.btn;
+      document.getElementById(o.btn).classList.toggle("active", active);
+      document.getElementById(o.pane).classList.toggle("hidden", !active);
+    });
+  });
+});
+
+document.getElementById("btnResetAxes").addEventListener("click", () => {
+  state.sweepActive = false;
+  state.sweepTime = 0;
+  document.getElementById("btnDemoSweep").textContent = "Play Sweep";
+  state.controls.forEach((c) => {
+    if (c.type === "bool_stroke") c.targetValue = 0;
+    applyControlValue(c, 0);
+    const rng = document.getElementById("rng_" + c.id);
+    if (rng) rng.value = "0";
+    const lbl = document.getElementById("val_" + c.id);
+    if (lbl) lbl.textContent = `0.0 ${c.unit}`;
+  });
+});
+
+document.getElementById("btnDemoSweep").addEventListener("click", () => {
+  state.sweepActive = !state.sweepActive;
+  if (state.sweepActive) state.sweepTime = 0;
+  document.getElementById("btnDemoSweep").textContent = state.sweepActive ? "Stop Sweep" : "Play Sweep";
+});
+
+document.getElementById("chkGrid").addEventListener("change", (e) => { gridHelper.visible = e.target.checked; });
+document.getElementById("chkAxes").addEventListener("change", (e) => { worldAxes.visible = e.target.checked; });
+document.getElementById("chkPivots").addEventListener("change", (e) => {
+  contentRoot.traverse((n) => { if (n.userData && n.userData.isPivotHelper) n.visible = e.target.checked; });
+});
+document.getElementById("chkWireframe").addEventListener("change", (e) => applyWireframe(e.target.checked));
+
+document.getElementById("eulerModelSelect").addEventListener("change", (e) => {
+  state.selectedModelIdx = parseInt(e.target.value, 10) || 0;
+  renderEulerLab();
+});
+
+const setEulerPreset = (yaw, pitch, roll) => {
+  const m = state.models[state.selectedModelIdx];
+  if (!m) return;
+  m.currentPose.Yaw = yaw;
+  m.currentPose.Pitch = pitch;
+  m.currentPose.Roll = roll;
+  applyPoseToObject(m.rootGroup, m.currentPose);
+  renderEulerLab();
+};
+document.getElementById("presetZero").addEventListener("click", () => setEulerPreset(0, 0, 0));
+document.getElementById("presetCkd").addEventListener("click", () => setEulerPreset(-90, 90, 90));
+document.getElementById("presetRotZ").addEventListener("click", () => setEulerPreset(90, 0, 0));
+document.getElementById("presetRestorePose").addEventListener("click", () => {
+  const m = state.models[state.selectedModelIdx];
+  if (!m) return;
+  m.currentPose = { ...m.basePose };
+  applyPoseToObject(m.rootGroup, m.currentPose);
+  renderEulerLab();
+});
+
+let lastTs = performance.now();
+function animate(ts) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, (ts - lastTs) / 1000);
+  lastTs = ts;
+
+  for (const c of state.controls) {
+    if (c.type === "bool_stroke" && typeof c.targetValue === "number") {
+      const diff = c.targetValue - c.value;
+      if (Math.abs(diff) > 0.1) {
+        const next = c.value + Math.sign(diff) * Math.min(Math.abs(diff), c.max * 2.2 * dt);
+        applyControlValue(c, next);
+        const lbl = document.getElementById("val_" + c.id);
+        if (lbl) lbl.textContent = `${next.toFixed(1)} ${c.unit}`;
+      }
+    }
+  }
+
+  if (state.sweepActive && state.controls.length > 0) {
+    state.sweepTime += dt;
+    state.controls.forEach((c, idx) => {
+      const speed = 0.8 + idx * 0.22;
+      if (c.type === "bool_stroke") {
+        c.targetValue = Math.sin(state.sweepTime * 1.2) > 0 ? c.max : 0;
+        return;
+      }
+      let val = 0;
+      if (c.min >= 0) {
+        val = c.max * 0.85 * 0.5 * (1 - Math.cos(state.sweepTime * speed));
+      } else if (c.max <= 0) {
+        val = c.min * 0.85 * 0.5 * (1 - Math.cos(state.sweepTime * speed));
+      } else {
+        const s = Math.sin(state.sweepTime * speed);
+        val = s >= 0 ? s * c.max * 0.85 : s * -c.min * 0.85;
+      }
+      applyControlValue(c, val);
+      const rng = document.getElementById("rng_" + c.id);
+      if (rng) rng.value = String(val);
+      const lbl = document.getElementById("val_" + c.id);
+      if (lbl) lbl.textContent = `${val.toFixed(1)} ${c.unit}`;
+    });
+  }
+
+  renderer.render(scene, camera);
+}
+
+resizeRenderer();
+loadSyntheticDemo();
+requestAnimationFrame(animate);
