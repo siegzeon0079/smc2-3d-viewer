@@ -12,8 +12,8 @@
 - [x] **V1c — Synthetic unit tests (`tests/`):**
   - 100% synthetic Vitest suites (`kinematics.test.js`, `obj_scanner.test.js`, `smc2_parser.test.js`) with zero vendor files.
 - [x] **V1d.1 — CI, `CHANGELOG.md`, and `docs/FORMAT_NOTES.md`:** Added `.github/workflows/ci.yml`, Keep a Changelog `CHANGELOG.md`, and clean-room `docs/FORMAT_NOTES.md`.
-- [ ] **V1d.2 — Local smoke check on `dist/index.html`:** Open `dist/index.html` / `npm run preview` locally with representative `.smc2` / `.zip` samples and confirm orientation, `Cw` rotation sign, slider ranges, and zero console errors.
-- [ ] **V1d.3 — GitHub remote, PR #1, green CI & merge:** Push branch, open PR #1 into `main`, confirm green CI, and merge.
+- [x] **V1d.2 — Local smoke check on `dist/index.html`:** Open `dist/index.html` / `npm run preview` locally with representative `.smc2` / `.zip` samples and confirm orientation, `Cw` rotation sign, slider ranges, and zero console errors.
+- [x] **V1d.3 — GitHub remote, PR #1, green CI & merge:** Push branch, open PR #1 into `main`, confirm green CI, and merge.
 
 ## V2 — Post-MVP Enhancements
 
