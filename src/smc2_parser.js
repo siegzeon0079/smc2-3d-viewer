@@ -389,22 +389,64 @@ export function parseSoapPrimitiveXml(bytes, typeName, customParseXml) {
   return out;
 }
 
+export function parseCustomMechanicsXml(bytes, customParseXml) {
+  const root = parseXmlBytes(bytes, customParseXml);
+  if (!root) return null;
+
+  let offsetHref = null;
+  let visible = true;
+  const partNamesByFile = new Map();
+
+  const all = root.getElementsByTagName("*");
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i];
+    const tag = xmlLocalName(el);
+    if (tag === "Offset" && el.getAttribute("href") && !offsetHref) {
+      offsetHref = el.getAttribute("href");
+    } else if (tag === "Visible") {
+      const txt = (el.textContent || "").trim().toLowerCase();
+      if (txt === "false") visible = false;
+    } else if (tag === "CustomMechanicsItem") {
+      const wfName = findText(el, "WavefrontFileName");
+      if (!wfName) continue;
+      const itemKey = findText(el, "ItemKey");
+      const baseFile = wfName.split(/[\\/]/).pop().toLowerCase();
+      const cleanName = (itemKey || baseFile)
+        .replace(/\.(step|stp|obj)$/i, "")
+        .trim();
+      if (baseFile && cleanName) {
+        partNamesByFile.set(baseFile, cleanName);
+      }
+    }
+  }
+
+  const offsetTransform = offsetHref ? resolveSoapTransform3D(root, offsetHref) : null;
+  return { offsetTransform, visible, partNamesByFile };
+}
+
 export function parseSmc2Entries(entries, displayName = "project.smc2", customParseXml) {
   const filenames = Object.keys(entries || {});
   const oemFiles = [];
   const xmlFiles = [];
   const cadObjFiles = [];
   const cadMtlFiles = new Map();
+  const cadHulobjFiles = new Map();
   let cadCount = 0;
   let hasHulobj = false;
 
   for (const rawName of filenames) {
     const norm = rawName.replace(/\\/g, "/");
     const lower = norm.toLowerCase();
-    const isCad = lower.startsWith("cad/") || lower.includes("/cad/");
+    const isCad =
+      lower.startsWith("cad/") ||
+      lower.includes("/cad/") ||
+      lower.includes(".filedetails/");
     if (isCad) {
       cadCount++;
-      if (lower.endsWith(".hulobj")) hasHulobj = true;
+      if (lower.endsWith(".hulobj")) {
+        hasHulobj = true;
+        cadHulobjFiles.set(lower, entries[rawName]);
+      }
       if (lower.endsWith(".obj")) cadObjFiles.push({ norm, lower, rawName });
       if (lower.endsWith(".mtl")) cadMtlFiles.set(lower, entries[rawName]);
     } else if (lower.endsWith(".oem")) {
@@ -461,6 +503,43 @@ export function parseSmc2Entries(entries, displayName = "project.smc2", customPa
             properties: {}
           }
         });
+      } else if (entType === "CustomMechanics") {
+        const target = entityId.toLowerCase();
+        let cmBytes = null;
+        for (const xf of xmlFiles) {
+          const stem = xf.lower.split("/").pop().replace(/\.xml$/i, "");
+          if (stem === target || (target && stem.endsWith(target))) {
+            cmBytes = xf.bytes;
+            if (stem === target) break;
+          }
+        }
+        const cm = cmBytes ? parseCustomMechanicsXml(cmBytes, customParseXml) : null;
+        const fdNeedle = target ? `/${target}.filedetails/` : "";
+        const cadNeedle = target ? `/cad/${target}/` : "";
+        let matchingObjs = fdNeedle
+          ? cadObjFiles.filter((f) => ("/" + f.lower).includes(fdNeedle))
+          : [];
+        if (matchingObjs.length === 0 && cadNeedle) {
+          matchingObjs = cadObjFiles.filter((f) => ("/" + f.lower).includes(cadNeedle));
+        }
+        models.push({
+          entity_id: entityId,
+          name: name || entityId || "CustomMechanics",
+          comment,
+          cadObjs: matchingObjs,
+          offsetTransform: cm ? cm.offsetTransform : null,
+          visible: cm ? cm.visible : true,
+          partNamesByFile: cm ? cm.partNamesByFile : new Map(),
+          md: {
+            mecha_type: "CustomMechanics",
+            local_position: null,
+            world_position: null,
+            variables: [],
+            move_directions: [],
+            rotate_axes: [],
+            properties: {}
+          }
+        });
       } else if (entType === "AppMgr3D" || entType.startsWith("AppMgr3D/")) {
         const sub = entType === "AppMgr3D" ? entSub : entType.split("/")[1];
         if (sub === "ShapeScript") {
@@ -493,6 +572,7 @@ export function parseSmc2Entries(entries, displayName = "project.smc2", customPa
     cadCount,
     cadObjCount: cadObjFiles.length,
     cadMtlFiles,
+    cadHulobjFiles,
     hasHulobj,
     shapeScripts
   };

@@ -42,7 +42,17 @@ This document summarizes the clean-room coordinate, kinematic, and XML/mesh conv
 ## 5. Archive Structure, Orphan Filtering, & `.zip` Wrappers
 
 - **Orphaned `CAD/<guid>/` filtering:** Only `CAD/<entity_id>/` folders referenced by an active `.oem` `PhrEquipmentObject` / `PhrEquipmentObjectCad` entity are loaded; unreferenced `CAD/<guid>/` directories are ignored.
+- **`CustomMechanics` & `.FileDetails/` assets:** Partner and custom mechanism `.smc2` archives store `.obj`, `.mtl`, and `.hulobj` meshes under `<solution-guid>/<entity-guid>.FileDetails/<id>.*` referenced by `<Entity type="CustomMechanics" ...>`. The matching `<entity-guid>.xml` SOAP payload supplies `<Offset>` (`Transform3D`), `<Visible>`, and `<CustomMechanicsItem>` mappings (`<WavefrontFileName>` → `<ItemKey>`) for clean part names.
 - **Outer `.zip` wrappers:** `inspectOuterZip` / `unwrapOuterZip` handle direct `.smc2` files as well as `.zip` bundles containing one or more `.smc2` archives.
+
+## 6. Convex-Hull `.hulobj` Binary Schema (Protocol Buffers)
+
+- `.hulobj` files encode precomputed convex-hull proxy meshes as binary Protocol Buffers under the nested envelope `f1 -> f1 -> f10 -> repeated f1 (HullMesh)`.
+- Each `HullMesh` contains:
+  - `repeated f1 = Vec3 { f1: float32 x=0, f2: float32 y=0, f3: float32 z=0 }`
+  - `repeated f2 = Tri  { f1: uint32 i0=0, f2: uint32 i1=0, f3: uint32 i2=0 }`
+- Proto3 default-zero omission is honored when `x`/`y`/`z` or `i0`/`i1`/`i2` are omitted from the wire encoding.
+- Decoded hull meshes can be rendered as semi-transparent wireframe helpers (`buildHulobjGroup`) and used as fast proxy geometry for pairwise collision detection.
 
 ## Disclaimer
 
