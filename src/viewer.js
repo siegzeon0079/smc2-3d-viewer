@@ -333,6 +333,7 @@ function runCollisionCheck() {
     return [];
   }
 
+  const prevCount = state.lastCollisions.length;
   const hits = collisionManager.detectCollisions({
     ignoreAdjacent: state.ignoreAdjacent,
     updateWorldMatrices: true
@@ -341,7 +342,7 @@ function runCollisionCheck() {
   state.lastCollisions = hits;
   renderCollisionUI(hits);
 
-  if (state.sweepActive && state.stopOnCollision && hits.length > 0) {
+  if (state.sweepActive && state.stopOnCollision && hits.length > 0 && prevCount === 0) {
     state.sweepActive = false;
     document.getElementById("btnDemoSweep").textContent = "Play Sweep";
     showToast(`Sweep stopped: ${hits[0].labelA} ↔ ${hits[0].labelB}`, "warn");
