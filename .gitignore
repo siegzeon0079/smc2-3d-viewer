@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.smc2
+*.zip
+*.step
+*.stp
+*.obj
+*.mtl
+*.extobj
+*.hulobj
+*.pdf
+.DS_Store
+Thumbs.db
