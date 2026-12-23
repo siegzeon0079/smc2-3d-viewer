@@ -7,6 +7,8 @@ Clean-room, 100% client-side in-browser 3D viewer for Sysmac Studio `.smc2` (and
 - **Web App:** https://siegzeon0079.github.io/smc2-3d-viewer/
 - **Privacy:** 100% local in-browser processing — `.smc2` / `.zip` files are decompressed and rendered client-side and never leave your browser.
 
+![SMC2 3D Viewer — Built-in procedural demo scene with kinematic controls and BVH collision detection](docs/screenshot-demo.png)
+
 ## Features
 
 - **Right-handed Z-up coordinate frame (mm)** matching `W618` conventions and intrinsic **`Z-Y-Z` Euler** transforms (`Rz(yaw) * Ry(pitch) * Rz(roll)`).
