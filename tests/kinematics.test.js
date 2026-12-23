@@ -7,6 +7,7 @@ import {
   computeAxisBounds,
   getRotateSign,
   parsePoseValue,
+  solveFourBarLinkage,
   zyzEulerDegToQuaternion
 } from "../src/kinematics.js";
 
@@ -125,5 +126,67 @@ describe("kinematics (W618-E1-10 Z-up / Z-Y-Z Euler)", () => {
     const localY = new THREE.Vector3(0, 1, 0).applyQuaternion(arm.quaternion);
     expect(localY.y).toBeCloseTo(0, 5);
     expect(localY.z).toBeCloseTo(1, 5);
+  });
+
+  it("solves planar parallelogram 4-bar linkage at 0, 20, and 42 deg with link preservation and -Z symmetry", () => {
+    const geom = {
+      crankPivot: [0, 0, 0],
+      rockerPivot: [20, 0, 0],
+      crankPin0: [0, 50, 0],
+      rockerPin0: [20, 50, 0]
+    };
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const rockerLen0 = dist(geom.rockerPin0, geom.rockerPivot);
+    const couplerLen0 = dist(geom.rockerPin0, geom.crankPin0);
+    const crankLen0 = dist(geom.crankPin0, geom.crankPivot);
+
+    for (const angle of [0, 20, 42]) {
+      const pos = solveFourBarLinkage({ ...geom, axis: [0, 0, 1], crankAngleDeg: angle });
+      expect(pos).not.toBeNull();
+      expect(pos.rockerAngleDeg).toBeCloseTo(angle, 4);
+      expect(pos.couplerAngleDeg).toBeCloseTo(0, 4);
+      expect(Math.abs(dist(pos.crankPin, geom.crankPivot) - crankLen0)).toBeLessThan(1e-4);
+      expect(Math.abs(dist(pos.rockerPin, geom.rockerPivot) - rockerLen0)).toBeLessThan(1e-4);
+      expect(Math.abs(dist(pos.rockerPin, pos.crankPin) - couplerLen0)).toBeLessThan(1e-4);
+
+      const mirroredGeom = {
+        crankPivot: [0, 0, 0],
+        rockerPivot: [-20, 0, 0],
+        crankPin0: [0, 50, 0],
+        rockerPin0: [-20, 50, 0]
+      };
+      const neg = solveFourBarLinkage({ ...mirroredGeom, axis: [0, 0, -1], crankAngleDeg: angle });
+      expect(neg).not.toBeNull();
+      expect(neg.rockerAngleDeg).toBeCloseTo(angle, 4);
+      expect(neg.couplerAngleDeg).toBeCloseTo(0, 4);
+      expect(neg.crankPin[0]).toBeCloseTo(-pos.crankPin[0], 4);
+      expect(neg.crankPin[1]).toBeCloseTo(pos.crankPin[1], 4);
+    }
+
+    // Non-parallelogram unreachable configuration returns null
+    const unreachable = solveFourBarLinkage({
+      crankPivot: [0, 0, 0],
+      rockerPivot: [100, 0, 0],
+      crankPin0: [40, 0, 0],
+      rockerPin0: [60, 0, 0],
+      axis: [0, 0, 1],
+      crankAngleDeg: 90
+    });
+    expect(unreachable).toBeNull();
+  });
+
+  it("preserves rest-pose assembly mode on angled parallelogram jumps to +42 and -42 deg", () => {
+    const angled = {
+      crankPivot: [10, 5, 0],
+      rockerPivot: [27, 14, 0],
+      crankPin0: [48, -35, 0],
+      rockerPin0: [65, -26, 0],
+      axis: [0, 0, 1]
+    };
+    for (const angle of [42, -42]) {
+      const sol = solveFourBarLinkage({ ...angled, crankAngleDeg: angle });
+      expect(sol).not.toBeNull();
+      expect(Math.abs(sol.couplerAngleDeg)).toBeLessThan(1);
+    }
   });
 });

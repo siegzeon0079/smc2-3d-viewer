@@ -251,10 +251,32 @@ export function solveFourBarLinkage({
   const candA = [mx + (h * -dy) / d, my + (h * dx) / d];
   const candB = [mx - (h * -dy) / d, my - (h * dx) / d];
 
-  const ref = previousRockerPin ? to2(previousRockerPin) : rp0;
-  const distA = Math.hypot(candA[0] - ref[0], candA[1] - ref[1]);
-  const distB = Math.hypot(candB[0] - ref[0], candB[1] - ref[1]);
-  const d2 = distA <= distB ? candA : candB;
+  // Preserve the rest-pose assembly-mode orientation sign of triangle (C, D, B).
+  const orient = (c, dPt) =>
+    (dPt[0] - c[0]) * (piv[1] - c[1]) - (dPt[1] - c[1]) * (piv[0] - c[0]);
+  const orient0 = orient(cp0, rp0);
+  let d2;
+  if (Math.abs(orient0) > 1e-6) {
+    const orientA = orient(c2, candA);
+    const orientB = orient(c2, candB);
+    const sameA = orientA * orient0 > 0;
+    const sameB = orientB * orient0 > 0;
+    if (sameA && !sameB) {
+      d2 = candA;
+    } else if (sameB && !sameA) {
+      d2 = candB;
+    } else {
+      const ref = previousRockerPin ? to2(previousRockerPin) : rp0;
+      const distA = Math.hypot(candA[0] - ref[0], candA[1] - ref[1]);
+      const distB = Math.hypot(candB[0] - ref[0], candB[1] - ref[1]);
+      d2 = distA <= distB ? candA : candB;
+    }
+  } else {
+    const ref = previousRockerPin ? to2(previousRockerPin) : rp0;
+    const distA = Math.hypot(candA[0] - ref[0], candA[1] - ref[1]);
+    const distB = Math.hypot(candB[0] - ref[0], candB[1] - ref[1]);
+    d2 = distA <= distB ? candA : candB;
+  }
 
   const ang = (p, q) => Math.atan2(p[0] * q[1] - p[1] * q[0], p[0] * q[0] + p[1] * q[1]);
   const rockerRad = ang([rp0[0] - piv[0], rp0[1] - piv[1]], [d2[0] - piv[0], d2[1] - piv[1]]);

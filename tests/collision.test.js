@@ -151,4 +151,30 @@ describe("collision (V2a pairwise BVH interference)", () => {
 
     mgr.reset();
   });
+
+  it("skips intra-model pairs when ignoreSameModel is true while still flagging cross-model hits", () => {
+    const scene = new THREE.Scene();
+    const partA1 = makeBoxMesh(20, 20, 20, 0, 0, 0);
+    const partA2 = makeBoxMesh(20, 20, 20, 5, 0, 0); // overlaps partA1 (same groupId)
+    const partB1 = makeBoxMesh(20, 20, 20, 6, 0, 0); // overlaps A1 & A2 (different groupId)
+    scene.add(partA1, partA2, partB1);
+
+    const mgr = new CollisionManager();
+    mgr.setBodies([
+      { id: "m1:a1", label: "M1 A1", groupId: "m1", obj: partA1 },
+      { id: "m1:a2", label: "M1 A2", groupId: "m1", obj: partA2 },
+      { id: "m2:b1", label: "M2 B1", groupId: "m2", obj: partB1 }
+    ]);
+
+    const hitsAll = mgr.detectCollisions({ ignoreAdjacent: true, ignoreSameModel: false });
+    expect(hitsAll.some((h) => h.idA === "m1:a1" && h.idB === "m1:a2")).toBe(true);
+    expect(hitsAll.length).toBe(3);
+
+    const hitsFiltered = mgr.detectCollisions({ ignoreAdjacent: true, ignoreSameModel: true });
+    expect(hitsFiltered.some((h) => h.idA === "m1:a1" && h.idB === "m1:a2")).toBe(false);
+    expect(hitsFiltered).toHaveLength(2);
+    expect(hitsFiltered.every((h) => h.bodyA.groupId !== h.bodyB.groupId)).toBe(true);
+
+    mgr.reset();
+  });
 });
