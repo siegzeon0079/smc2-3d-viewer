@@ -251,26 +251,17 @@ export function solveFourBarLinkage({
   const candA = [mx + (h * -dy) / d, my + (h * dx) / d];
   const candB = [mx - (h * -dy) / d, my - (h * dx) / d];
 
-  // Preserve the rest-pose assembly-mode orientation sign of triangle (C, D, B).
-  const orient = (c, dPt) =>
-    (dPt[0] - c[0]) * (piv[1] - c[1]) - (dPt[1] - c[1]) * (piv[0] - c[0]);
-  const orient0 = orient(cp0, rp0);
+  // Lock assembly branch via rest-pose 2D cross-product sign of triangle (B0, D, C0):
+  // B = crank pin, D = rocker ground pivot, C = rocker pin.
+  const cross2 = (bPt, cPt) =>
+    (piv[0] - bPt[0]) * (cPt[1] - bPt[1]) - (piv[1] - bPt[1]) * (cPt[0] - bPt[0]);
+  const restSign = Math.sign(cross2(cp0, rp0));
+  const signA = Math.sign(cross2(c2, candA));
+  const signB = Math.sign(cross2(c2, candB));
+
   let d2;
-  if (Math.abs(orient0) > 1e-6) {
-    const orientA = orient(c2, candA);
-    const orientB = orient(c2, candB);
-    const sameA = orientA * orient0 > 0;
-    const sameB = orientB * orient0 > 0;
-    if (sameA && !sameB) {
-      d2 = candA;
-    } else if (sameB && !sameA) {
-      d2 = candB;
-    } else {
-      const ref = previousRockerPin ? to2(previousRockerPin) : rp0;
-      const distA = Math.hypot(candA[0] - ref[0], candA[1] - ref[1]);
-      const distB = Math.hypot(candB[0] - ref[0], candB[1] - ref[1]);
-      d2 = distA <= distB ? candA : candB;
-    }
+  if (restSign !== 0 && signA !== signB && (signA === restSign || signB === restSign)) {
+    d2 = signA === restSign ? candA : candB;
   } else {
     const ref = previousRockerPin ? to2(previousRockerPin) : rp0;
     const distA = Math.hypot(candA[0] - ref[0], candA[1] - ref[1]);

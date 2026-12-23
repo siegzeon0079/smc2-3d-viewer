@@ -24,8 +24,8 @@
 
 ## V3a — `v0.3.0` Polish
 
-- [ ] **`CustomMechanics` `RotationAxis` pivot origin:** Treat `RotateCenterPosition.Offset` as relative to the part's bounding-box center (not `(0, 0, 0)`) so rotary arms pivot on their hub pin instead of detaching.
-- [ ] **`CustomMechanics` `RotationAxis` axis vector:** Use `RotateCenterPosition`'s `ZAxis = XAxis × YAxis` (not `DirectionVector`) for `RotationAxis` joints so opposing symmetric arms (e.g., `+Z` / `-Z`) close in-plane.
-- [ ] **Passive `MechanicsJointItem` (`Hinge`) 4-bar linkage solver:** Parse and solve closed-loop passive hinge constraints (`Target1_SelectedParts` / `Target2_SelectedParts`, `JointPoint`, angle limits) so parallel-jaw grippers translate fingers cleanly.
-- [ ] **`Ignore Same-Model` collision toggle:** Add a UI toggle to suppress intra-model bolted/hinged part hits while keeping model-vs-model and workpiece collisions active.
-- [ ] **Pivot-ring wireframe leak fix:** Tag child `RingGeometry` meshes (not only the parent helper `Group`) with `isPivotHelper` so Wireframe mode does not wireframe pivot rings.
+- [x] **`CustomMechanics` `RotationAxis` pivot origin:** Treated `RotateCenterPosition.Offset` as relative to `partBBoxCenter` (`partBBoxCenter + RotateCenterPosition.Offset`) so rotary arms pivot on their hub pin instead of detaching.
+- [x] **`CustomMechanics` `RotationAxis` axis vector:** Used `RotateCenterPosition`'s `ZAxis = XAxis × YAxis` (instead of `DirectionVector`) for `RotationAxis` joints so opposing symmetric arms (e.g., `+Z` / `-Z`) close in-plane.
+- [x] **Passive `MechanicsJointItem` (`Hinge`) 4-bar linkage solver:** Parsed and solved closed-loop passive hinge constraints (`Target1_SelectedParts` / `Target2_SelectedParts`, `JointPoint`, angle limits) in `solveFourBarLinkage` with rest-pose 2D cross-product branch locking so parallel-jaw grippers translate fingers cleanly across `[-42°, +42°]`.
+- [x] **`Ignore Same-Model` collision toggle:** Added UI toggle (`Ignore Same-Model`) to suppress intra-model bolted/hinged part hits while keeping model-vs-model and workpiece collisions active.
+- [x] **Pivot-ring wireframe leak fix:** Tagged child `RingGeometry` meshes (not only the parent helper `Group`) with `isPivotHelper` so Wireframe mode does not wireframe pivot rings.

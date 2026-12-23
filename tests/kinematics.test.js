@@ -189,4 +189,43 @@ describe("kinematics (W618-E1-10 Z-up / Z-Y-Z Euler)", () => {
       expect(Math.abs(sol.couplerAngleDeg)).toBeLessThan(1);
     }
   });
+
+  it("locks uncrossed branch on direct jumps across [-42, +42] deg for asymmetric RG2-like 4-bar (+Z and -Z)", () => {
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // Asymmetric near-parallelogram matching OnRobot RG2 jaw proportions
+    const geomPosZ = {
+      crankPivot: [54.593, 8.717, 8.605],
+      rockerPivot: [71.5, 17.678, 0],
+      crankPin0: [93.241, -31.307, 0],
+      rockerPin0: [109.781, -21.813, 0],
+      axis: [0, 0, 1]
+    };
+    const geomNegZ = {
+      crankPivot: [54.594, 41.638, 8.605],
+      rockerPivot: [71.5, 32.678, 0],
+      crankPin0: [93.099, 81.766, 0],
+      rockerPin0: [109.677, 72.27, 0],
+      axis: [0, 0, -1]
+    };
+
+    for (const geom of [geomPosZ, geomNegZ]) {
+      const crankLen0 = dist(geom.crankPin0, geom.crankPivot);
+      const rockerLen0 = dist(geom.rockerPin0, geom.rockerPivot);
+      const couplerLen0 = dist(geom.rockerPin0, geom.crankPin0);
+
+      for (const angle of [-42, -20, 0, 20, 42]) {
+        const sol = solveFourBarLinkage({
+          ...geom,
+          crankAngleDeg: angle,
+          previousRockerPin: null
+        });
+        expect(sol).not.toBeNull();
+        expect(Math.abs(sol.couplerAngleDeg)).toBeLessThan(2);
+        expect(Math.abs(sol.rockerAngleDeg - angle)).toBeLessThan(2);
+        expect(Math.abs(dist(sol.crankPin, geom.crankPivot) - crankLen0)).toBeLessThan(1e-4);
+        expect(Math.abs(dist(sol.rockerPin, geom.rockerPivot) - rockerLen0)).toBeLessThan(1e-4);
+        expect(Math.abs(dist(sol.rockerPin, sol.crankPin) - couplerLen0)).toBeLessThan(1e-4);
+      }
+    }
+  });
 });
