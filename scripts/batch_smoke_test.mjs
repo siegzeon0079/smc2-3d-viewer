@@ -51,12 +51,18 @@ function processSmc2Entries(entries, label) {
 
   let objCount = 0;
   let triCount = 0;
+  let controlCount = 0;
   let hullFiles = 0;
   let hullTris = 0;
   const encoder = new TextEncoder();
 
   // Scan matched model .obj files
   for (const model of parsed.models) {
+    if (Array.isArray(model.customMotionAxes) && model.customMotionAxes.length > 0) {
+      controlCount += model.customMotionAxes.length;
+    } else if (model.md && Array.isArray(model.md.variables)) {
+      controlCount += model.md.variables.length;
+    }
     for (const objEntry of model.cadObjs || []) {
       const objBytes = entries[objEntry.rawName];
       if (!objBytes) {
@@ -117,6 +123,7 @@ function processSmc2Entries(entries, label) {
     sample: label,
     models: parsed.models.length,
     prims: parsed.primitives.length,
+    controls: controlCount,
     objs: objCount,
     tris: triCount,
     hullFiles,
@@ -169,6 +176,7 @@ async function run() {
               sample: innerLabel,
               models: 0,
               prims: 0,
+              controls: 0,
               objs: 0,
               tris: 0,
               hullFiles: 0,
@@ -185,6 +193,7 @@ async function run() {
           sample: relLabel,
           models: 0,
           prims: 0,
+          controls: 0,
           objs: 0,
           tris: 0,
           hullFiles: 0,
@@ -201,6 +210,7 @@ async function run() {
         sample: relLabel,
         models: 0,
         prims: 0,
+        controls: 0,
         objs: 0,
         tris: 0,
         hullFiles: 0,
@@ -213,11 +223,12 @@ async function run() {
     }
   }
 
-  console.log("| Sample | Models | Prims | OBJs | Tris | Hulls (Hull Tris) | Time (ms) | Status |");
-  console.log("|---|---:|---:|---:|---:|---:|---:|---|");
+  console.log("| Sample | Models | Prims | Controls | OBJs | Tris | Hulls (Hull Tris) | Time (ms) | Status |");
+  console.log("|---|---:|---:|---:|---:|---:|---:|---:|---|");
   let passCount = 0;
   let warnCount = 0;
   let failCount = 0;
+  let totalControls = 0;
   let totalTris = 0;
   let totalHullFiles = 0;
   let totalHullTris = 0;
@@ -226,6 +237,7 @@ async function run() {
     if (r.statusKind === "PASS") passCount++;
     else if (r.statusKind === "WARN") warnCount++;
     else failCount++;
+    totalControls += r.controls;
     totalTris += r.tris;
     totalHullFiles += r.hullFiles;
     totalHullTris += r.hullTris;
@@ -233,13 +245,13 @@ async function run() {
       diagnostics.push({ sample: r.sample, statusKind: r.statusKind, detail: r.errorDetail });
     }
     console.log(
-      `| ${escapeCell(r.sample)} | ${r.models} | ${r.prims} | ${r.objs} | ${r.tris} | ${r.hullFiles} (${r.hullTris}) | ${r.elapsedMs} | ${escapeCell(r.status)} |`
+      `| ${escapeCell(r.sample)} | ${r.models} | ${r.prims} | ${r.controls} | ${r.objs} | ${r.tris} | ${r.hullFiles} (${r.hullTris}) | ${r.elapsedMs} | ${escapeCell(r.status)} |`
     );
   }
 
   console.log("");
   console.log(
-    `Summary: ${rows.length} samples | PASS: ${passCount} | WARN: ${warnCount} | FAIL: ${failCount} | Total Tris: ${totalTris} | Total Hulls: ${totalHullFiles} (${totalHullTris} tris)`
+    `Summary: ${rows.length} samples | PASS: ${passCount} | WARN: ${warnCount} | FAIL: ${failCount} | Total Controls: ${totalControls} | Total Tris: ${totalTris} | Total Hulls: ${totalHullFiles} (${totalHullTris} tris)`
   );
 
   if (diagnostics.length > 0) {

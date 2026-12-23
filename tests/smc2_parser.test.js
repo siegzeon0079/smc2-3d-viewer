@@ -199,4 +199,134 @@ describe("smc2_parser", () => {
     expect(res.hasHulobj).toBe(true);
     expect(res.cadMtlFiles.size).toBe(1);
   });
+
+  it("parses CustomMechanics motion axes, PartsOffset, RotateCenterPosition, and shared StartIoName", () => {
+    const oem = `<Root>
+      <Entity type="CustomMechanics" subtype="Mechanics" name="GripperCM" id="cm-motion-1"/>
+    </Root>`;
+    const cmXml = `<SOAP-ENV:Envelope><SOAP-ENV:Body>
+      <a1:CustomMechanics id="ref-1">
+        <Offset href="#ref-4"/>
+        <Visible>true</Visible>
+        <CustomMechanicsItemCount>4</CustomMechanicsItemCount>
+        <CustomMechanicsItem0 href="#ref-7"/>
+        <CustomMechanicsItem1 href="#ref-8"/>
+        <CustomMechanicsItem2 href="#ref-9"/>
+        <CustomMechanicsItem3 href="#ref-10"/>
+        <MechanicsJointItemCount>2</MechanicsJointItemCount>
+        <MovableMotionPartCount>3</MovableMotionPartCount>
+        <MovableMotionPart0 href="#ref-20"/>
+        <MovableMotionPart0_Item0 href="#ref-21"/>
+        <MovableMotionPart0_Item1 href="#ref-22"/>
+        <MovableMotionPart1 href="#ref-23"/>
+        <MovableMotionPart1_Item0 href="#ref-24"/>
+        <MovableMotionPart1_Item1 href="#ref-25"/>
+        <MovableMotionPart2 href="#ref-26"/>
+        <MovableMotionPart2_Item0 href="#ref-27"/>
+        <MovableMotionPart2_Item1 href="#ref-28"/>
+      </a1:CustomMechanics>
+      <a3:Transform3D id="ref-4">
+        <Offset><X>0</X><Y>0</Y><Z>100</Z></Offset>
+        <XAxis><X>1</X><Y>0</Y><Z>0</Z></XAxis>
+        <YAxis><X>0</X><Y>1</Y><Z>0</Z></YAxis>
+      </a3:Transform3D>
+      <a1:CustomMechanicsItem id="ref-7">
+        <WavefrontFileName>part0.obj</WavefrontFileName>
+        <PartsOffset href="#ref-5"/>
+        <ItemKey id="k0">Jaw1.STEP</ItemKey>
+      </a1:CustomMechanicsItem>
+      <a3:Transform3D id="ref-5">
+        <Offset><X>-10</X><Y>20</Y><Z>0</Z></Offset>
+        <XAxis><X>1</X><Y>0</Y><Z>0</Z></XAxis>
+        <YAxis><X>0</X><Y>1</Y><Z>0</Z></YAxis>
+      </a3:Transform3D>
+      <a1:CustomMechanicsItem id="ref-8">
+        <WavefrontFileName>part1.obj</WavefrontFileName>
+        <ItemKey id="k1">Jaw2.STEP</ItemKey>
+      </a1:CustomMechanicsItem>
+      <a1:CustomMechanicsItem id="ref-9">
+        <WavefrontFileName>part2.obj</WavefrontFileName>
+        <ItemKey id="k2">Rotary.STEP</ItemKey>
+      </a1:CustomMechanicsItem>
+      <a1:CustomMechanicsItem id="ref-10">
+        <WavefrontFileName>part3.obj</WavefrontFileName>
+        <ItemKey id="k3">Base.STEP</ItemKey>
+      </a1:CustomMechanicsItem>
+
+      <MechanicsMovableMotionPart id="ref-20">
+        <ItemKey href="#k0"/>
+        <StartIoName id="s_grip">Grip_Start</StartIoName>
+        <CurrentLinearPositionIoName>Jaw1_Pos</CurrentLinearPositionIoName>
+      </MechanicsMovableMotionPart>
+      <MechanicsMovableMotionPartItem id="ref-21"><LinearPosition>0</LinearPosition></MechanicsMovableMotionPartItem>
+      <MechanicsMovableMotionPartItem id="ref-22"><LinearPosition>12</LinearPosition></MechanicsMovableMotionPartItem>
+
+      <MechanicsMovableMotionPart id="ref-23">
+        <ItemKey href="#k1"/>
+        <StartIoName href="#s_grip"/>
+        <CurrentLinearPositionIoName>Jaw2_Pos</CurrentLinearPositionIoName>
+      </MechanicsMovableMotionPart>
+      <MechanicsMovableMotionPartItem id="ref-24"><LinearPosition>0</LinearPosition></MechanicsMovableMotionPartItem>
+      <MechanicsMovableMotionPartItem id="ref-25"><LinearPosition>12</LinearPosition></MechanicsMovableMotionPartItem>
+
+      <MechanicsMovableMotionPart id="ref-26">
+        <ItemKey href="#k2"/>
+        <StartIoName>Rot_Start</StartIoName>
+        <CurrentRotatePositionIoName>Rotary_Pos</CurrentRotatePositionIoName>
+      </MechanicsMovableMotionPart>
+      <MechanicsMovableMotionPartItem id="ref-27"><RotationPosition>-90</RotationPosition></MechanicsMovableMotionPartItem>
+      <MechanicsMovableMotionPartItem id="ref-28"><RotationPosition>90</RotationPosition></MechanicsMovableMotionPartItem>
+
+      <MechanicsMovableDirectionModel id="ref-30">
+        <ItemKey href="#k0"/>
+        <MechanicsType>LinearAxis</MechanicsType>
+        <DirectionVector><X>0</X><Y>0</Y><Z>1</Z></DirectionVector>
+      </MechanicsMovableDirectionModel>
+      <MechanicsMovableDirectionModel id="ref-31">
+        <ItemKey href="#k1"/>
+        <MechanicsType>LinearAxis</MechanicsType>
+        <DirectionVector><X>0</X><Y>0</Y><Z>-1</Z></DirectionVector>
+      </MechanicsMovableDirectionModel>
+      <MechanicsMovableDirectionModel id="ref-32">
+        <ItemKey href="#k2"/>
+        <MechanicsType>RotationAxis</MechanicsType>
+        <DirectionVector><X>1</X><Y>0</Y><Z>0</Z></DirectionVector>
+        <RotateCenterPosition href="#ref-33"/>
+      </MechanicsMovableDirectionModel>
+      <a3:Transform3D id="ref-33">
+        <Offset><X>5</X><Y>-10</Y><Z>15</Z></Offset>
+        <XAxis><X>0</X><Y>0</Y><Z>-1</Z></XAxis>
+        <YAxis><X>0</X><Y>1</Y><Z>0</Z></YAxis>
+      </a3:Transform3D>
+    </SOAP-ENV:Body></SOAP-ENV:Envelope>`;
+
+    const entries = {
+      "sol/project.oem": enc(oem),
+      "sol/cm-motion-1.xml": enc(cmXml),
+      "sol/cm-motion-1.FileDetails/part0.obj": enc("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"),
+      "sol/cm-motion-1.FileDetails/part1.obj": enc("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"),
+      "sol/cm-motion-1.FileDetails/part2.obj": enc("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"),
+      "sol/cm-motion-1.FileDetails/part3.obj": enc("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    };
+
+    const res = parseSmc2Entries(entries, "cm_motion.smc2");
+    const m = res.models[0];
+    expect(m.jointCount).toBe(2);
+    expect(m.partOffsetsByFile.get("part0.obj").offset).toEqual([-10, 20, 0]);
+    expect(m.customMotionAxes).toHaveLength(3);
+
+    const jaw1 = m.customMotionAxes.find((a) => a.cleanName === "Jaw1");
+    const jaw2 = m.customMotionAxes.find((a) => a.cleanName === "Jaw2");
+    const rot = m.customMotionAxes.find((a) => a.cleanName === "Rotary");
+
+    expect(jaw1).toMatchObject({ type: "linear", min: 0, max: 12, startIoName: "Grip_Start", dir: [0, 0, 1] });
+    expect(jaw2).toMatchObject({ type: "linear", min: 0, max: 12, startIoName: "Grip_Start", dir: [0, 0, -1] });
+    expect(rot.type).toBe("rotate");
+    expect(rot.min).toBe(-90);
+    expect(rot.max).toBe(90);
+    expect(rot.pivot).toEqual([5, -10, 15]);
+    expect(rot.rotAxis[0]).toBeCloseTo(0, 5);
+    expect(rot.rotAxis[1]).toBeCloseTo(0, 5);
+    expect(rot.rotAxis[2]).toBeCloseTo(-1, 5);
+  });
 });

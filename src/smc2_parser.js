@@ -389,15 +389,65 @@ export function parseSoapPrimitiveXml(bytes, typeName, customParseXml) {
   return out;
 }
 
+function normalizeVec3(v, fallback = [0, 0, 1]) {
+  if (!v) return [...fallback];
+  const len = Math.hypot(v[0], v[1], v[2]);
+  if (len < 1e-9) return [...fallback];
+  return [v[0] / len, v[1] / len, v[2] / len];
+}
+
+function crossVec3(a, b) {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0]
+  ];
+}
+
+function cleanCustomItemKey(raw) {
+  return String(raw || "")
+    .replace(/\.(step|stp|obj)$/i, "")
+    .trim();
+}
+
 export function parseCustomMechanicsXml(bytes, customParseXml) {
   const root = parseXmlBytes(bytes, customParseXml);
   if (!root) return null;
 
+  const all = root.getElementsByTagName("*");
+  const byId = new Map();
+  let cmRoot = null;
+  for (let i = 0; i < all.length; i++) {
+    const el = all[i];
+    const id = el.getAttribute("id");
+    if (id) byId.set(id, el);
+    if (!cmRoot && xmlLocalName(el) === "CustomMechanics") cmRoot = el;
+  }
+
+  const resolveRef = (el) => {
+    if (!el) return null;
+    const href = el.getAttribute("href");
+    if (href && href.startsWith("#")) {
+      return byId.get(href.slice(1).trim()) || null;
+    }
+    return el;
+  };
+
+  const resolveChildText = (parentEl, tagName) => {
+    const ch = findChild(parentEl, tagName);
+    const resolved = resolveRef(ch);
+    return resolved ? (resolved.textContent || "").trim() : "";
+  };
+
   let offsetHref = null;
   let visible = true;
+  let jointCount = 0;
   const partNamesByFile = new Map();
+  const partOffsetsByFile = new Map();
+  const directionByKey = new Map();
+  const motionPartByIndex = new Map();
+  const motionItemsByIndex = new Map();
 
-  const all = root.getElementsByTagName("*");
   for (let i = 0; i < all.length; i++) {
     const el = all[i];
     const tag = xmlLocalName(el);
@@ -406,22 +456,180 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
     } else if (tag === "Visible") {
       const txt = (el.textContent || "").trim().toLowerCase();
       if (txt === "false") visible = false;
+    } else if (tag === "MechanicsJointItemCount") {
+      const n = parseInt((el.textContent || "").trim(), 10);
+      if (!Number.isNaN(n)) jointCount = n;
     } else if (tag === "CustomMechanicsItem") {
-      const wfName = findText(el, "WavefrontFileName");
+      const wfName = resolveChildText(el, "WavefrontFileName");
       if (!wfName) continue;
-      const itemKey = findText(el, "ItemKey");
+      const itemKey = resolveChildText(el, "ItemKey");
       const baseFile = wfName.split(/[\\/]/).pop().toLowerCase();
-      const cleanName = (itemKey || baseFile)
-        .replace(/\.(step|stp|obj)$/i, "")
-        .trim();
+      const cleanName = cleanCustomItemKey(itemKey || baseFile);
       if (baseFile && cleanName) {
         partNamesByFile.set(baseFile, cleanName);
+      }
+      const partOffsetEl = findChild(el, "PartsOffset");
+      if (partOffsetEl && partOffsetEl.getAttribute("href")) {
+        const tf = resolveSoapTransform3D(root, partOffsetEl.getAttribute("href"));
+        if (tf) partOffsetsByFile.set(baseFile, tf);
+      }
+    } else if (tag === "MechanicsMovableDirectionModel") {
+      const itemKey = resolveChildText(el, "ItemKey");
+      if (!itemKey) continue;
+      const mechanicsType = resolveChildText(el, "MechanicsType");
+      const dirVec = parseSoapVec3(findChild(el, "DirectionVector")) || [0, 0, 1];
+      const rotCenterEl = findChild(el, "RotateCenterPosition");
+      const rotateCenter =
+        rotCenterEl && rotCenterEl.getAttribute("href")
+          ? resolveSoapTransform3D(root, rotCenterEl.getAttribute("href"))
+          : null;
+      directionByKey.set(itemKey.toLowerCase(), {
+        itemKey,
+        mechanicsType,
+        directionVector: dirVec,
+        rotateCenter
+      });
+    }
+  }
+
+  if (cmRoot) {
+    const cmChildren = cmRoot.children || [];
+    for (let i = 0; i < cmChildren.length; i++) {
+      const ch = cmChildren[i];
+      const tag = xmlLocalName(ch);
+      const itemMatch = /^MovableMotionPart(\d+)_Item(\d+)$/.exec(tag);
+      if (itemMatch) {
+        const pIdx = parseInt(itemMatch[1], 10);
+        const target = resolveRef(ch);
+        if (!target) continue;
+        if (!motionItemsByIndex.has(pIdx)) motionItemsByIndex.set(pIdx, []);
+        const linPos = parseFloat(resolveChildText(target, "LinearPosition"));
+        const rotPos = parseFloat(resolveChildText(target, "RotationPosition"));
+        motionItemsByIndex.get(pIdx).push({
+          linearPosition: Number.isFinite(linPos) ? linPos : null,
+          rotationPosition: Number.isFinite(rotPos) ? rotPos : null
+        });
+        continue;
+      }
+      const partMatch = /^MovableMotionPart(\d+)$/.exec(tag);
+      if (partMatch) {
+        const pIdx = parseInt(partMatch[1], 10);
+        const target = resolveRef(ch);
+        if (!target) continue;
+        const itemKey = resolveChildText(target, "ItemKey");
+        if (!itemKey) continue;
+        const startIoName = resolveChildText(target, "StartIoName");
+        const curLinIo = resolveChildText(target, "CurrentLinearPositionIoName");
+        const curRotIo = resolveChildText(target, "CurrentRotatePositionIoName");
+        motionPartByIndex.set(pIdx, {
+          itemKey,
+          startIoName,
+          currentLinearIoName: curLinIo,
+          currentRotateIoName: curRotIo
+        });
       }
     }
   }
 
+  const motionByKey = new Map();
+  for (const [pIdx, mp] of motionPartByIndex.entries()) {
+    const items = motionItemsByIndex.get(pIdx) || [];
+    const linearPositions = items
+      .map((it) => it.linearPosition)
+      .filter((v) => v !== null);
+    const rotationPositions = items
+      .map((it) => it.rotationPosition)
+      .filter((v) => v !== null);
+    motionByKey.set(mp.itemKey.toLowerCase(), {
+      ...mp,
+      linearPositions,
+      rotationPositions
+    });
+  }
+
+  const customMotionAxes = [];
+  const allKeys = new Set([...directionByKey.keys(), ...motionByKey.keys()]);
+  for (const keyLower of allKeys) {
+    const dirInfo = directionByKey.get(keyLower);
+    const motInfo = motionByKey.get(keyLower);
+    if (!dirInfo) continue;
+
+    const itemKey = dirInfo.itemKey;
+    const cleanName = cleanCustomItemKey(itemKey);
+    const isRotate = /rotat/i.test(dirInfo.mechanicsType || "");
+    const type = isRotate ? "rotate" : "linear";
+    const unit = isRotate ? "deg" : "mm";
+
+    let pivot = null;
+    let rotAxis = null;
+    let dir = null;
+
+    if (isRotate) {
+      const rc = dirInfo.rotateCenter;
+      pivot = rc ? [...rc.offset] : [0, 0, 0];
+      const d = dirInfo.directionVector || [0, 0, 1];
+      if (rc) {
+        const vx = normalizeVec3(rc.xAxis, [1, 0, 0]);
+        const vy = normalizeVec3(rc.yAxis, [0, 1, 0]);
+        const vz = normalizeVec3(crossVec3(vx, vy), [0, 0, 1]);
+        rotAxis = normalizeVec3(
+          [
+            d[0] * vx[0] + d[1] * vy[0] + d[2] * vz[0],
+            d[0] * vx[1] + d[1] * vy[1] + d[2] * vz[1],
+            d[0] * vx[2] + d[1] * vy[2] + d[2] * vz[2]
+          ],
+          [0, 0, 1]
+        );
+      } else {
+        rotAxis = normalizeVec3(d, [0, 0, 1]);
+      }
+    } else {
+      dir = normalizeVec3(dirInfo.directionVector, [0, 0, 1]);
+    }
+
+    const waypoints = motInfo
+      ? (isRotate ? motInfo.rotationPositions : motInfo.linearPositions)
+      : [];
+    let min = null;
+    let max = null;
+    if (waypoints.length > 0) {
+      const lo = Math.min(...waypoints);
+      const hi = Math.max(...waypoints);
+      if (hi > lo) {
+        min = lo;
+        max = hi;
+      }
+    }
+
+    const startIoName = motInfo ? motInfo.startIoName || "" : "";
+    const positionIoName = motInfo
+      ? (isRotate ? motInfo.currentRotateIoName : motInfo.currentLinearIoName) || ""
+      : "";
+
+    customMotionAxes.push({
+      itemKey,
+      cleanName,
+      type,
+      unit,
+      min,
+      max,
+      dir,
+      pivot,
+      rotAxis,
+      startIoName,
+      positionIoName
+    });
+  }
+
   const offsetTransform = offsetHref ? resolveSoapTransform3D(root, offsetHref) : null;
-  return { offsetTransform, visible, partNamesByFile };
+  return {
+    offsetTransform,
+    visible,
+    jointCount,
+    partNamesByFile,
+    partOffsetsByFile,
+    customMotionAxes
+  };
 }
 
 export function parseSmc2Entries(entries, displayName = "project.smc2", customParseXml) {
@@ -529,7 +737,10 @@ export function parseSmc2Entries(entries, displayName = "project.smc2", customPa
           cadObjs: matchingObjs,
           offsetTransform: cm ? cm.offsetTransform : null,
           visible: cm ? cm.visible : true,
+          jointCount: cm ? cm.jointCount : 0,
           partNamesByFile: cm ? cm.partNamesByFile : new Map(),
+          partOffsetsByFile: cm ? cm.partOffsetsByFile : new Map(),
+          customMotionAxes: cm ? cm.customMotionAxes : [],
           md: {
             mecha_type: "CustomMechanics",
             local_position: null,

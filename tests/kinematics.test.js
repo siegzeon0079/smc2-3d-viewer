@@ -95,4 +95,35 @@ describe("kinematics (W618-E1-10 Z-up / Z-Y-Z Euler)", () => {
     applyControlValue({ type: "rotate", rotSign: -1, target: rotTarget }, 90);
     expect(rotTarget.rotation.z).toBeCloseTo(-Math.PI / 2, 5);
   });
+
+  it("applies synchronized multi-target linear controls and arbitrary rotAxis rotations", () => {
+    const jaw1 = new THREE.Group();
+    const jaw2 = new THREE.Group();
+    applyControlValue(
+      {
+        type: "linear",
+        targets: [
+          { target: jaw1, type: "linear", dir: [0, 0, 1] },
+          { target: jaw2, type: "linear", dir: [0, 0, -1] }
+        ]
+      },
+      8
+    );
+    expect(jaw1.position.toArray()).toEqual([0, 0, 8]);
+    expect(jaw2.position.toArray()).toEqual([0, 0, -8]);
+
+    const arm = new THREE.Group();
+    applyControlValue(
+      {
+        type: "rotate",
+        targets: [
+          { target: arm, type: "rotate", rotAxis: [1, 0, 0], rotSign: 1 }
+        ]
+      },
+      90
+    );
+    const localY = new THREE.Vector3(0, 1, 0).applyQuaternion(arm.quaternion);
+    expect(localY.y).toBeCloseTo(0, 5);
+    expect(localY.z).toBeCloseTo(1, 5);
+  });
 });
