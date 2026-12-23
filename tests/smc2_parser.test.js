@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeDotNetArgb,
   inspectOuterZip,
+  parseCustomMechanicsXml,
   parseModelDataXml,
   parseSmc2Entries,
   parseSoapPrimitiveXml
@@ -325,8 +326,60 @@ describe("smc2_parser", () => {
     expect(rot.min).toBe(-90);
     expect(rot.max).toBe(90);
     expect(rot.pivot).toEqual([5, -10, 15]);
-    expect(rot.rotAxis[0]).toBeCloseTo(0, 5);
+    // Axis is ZAxis = XAxis x YAxis of RotateCenterPosition: (0,0,-1) x (0,1,0) = (1,0,0)
+    expect(rot.pivotRelativeToBboxCenter).toBe(true);
+    expect(rot.rotAxis[0]).toBeCloseTo(1, 5);
     expect(rot.rotAxis[1]).toBeCloseTo(0, 5);
-    expect(rot.rotAxis[2]).toBeCloseTo(-1, 5);
+    expect(rot.rotAxis[2]).toBeCloseTo(0, 5);
+  });
+
+  it("parses MechanicsJointItem Hinge constraints into hingeJoints", () => {
+    const xml = `<?xml version="1.0"?>
+    <SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/" xmlns:a1="urn:cm" xmlns:a3="urn:t"><SOAP-ENV:Body>
+      <a1:CustomMechanics id="ref-1">
+        <MechanicsJointItemCount>2</MechanicsJointItemCount>
+        <MechanicsJointItem0 href="#ref-15"/>
+        <MechanicsJointItem1 href="#ref-16"/>
+      </a1:CustomMechanics>
+      <a1:MechanicsJointItem id="ref-15">
+        <Target1_SelectedParts href="#k1"/>
+        <Target2_SelectedParts href="#k2"/>
+        <JointSettingModel href="#ref-57"/>
+      </a1:MechanicsJointItem>
+      <a1:MechanicsJointItem id="ref-16">
+        <Target1_SelectedParts href="#k1"/>
+        <Target2_SelectedParts href="#k2"/>
+        <JointSettingModel href="#ref-58"/>
+      </a1:MechanicsJointItem>
+      <ItemKey id="k1">Arm.STEP</ItemKey>
+      <ItemKey id="k2">Finger.stp</ItemKey>
+      <a1:JointSettingModel id="ref-57">
+        <JointType>Hinge</JointType>
+        <JointPoint href="#ref-74"/>
+        <MaximumAngle>50</MaximumAngle>
+        <MinimumAngle>-40</MinimumAngle>
+      </a1:JointSettingModel>
+      <a1:JointSettingModel id="ref-58">
+        <JointType>Fixed</JointType>
+        <JointPoint href="#ref-74"/>
+      </a1:JointSettingModel>
+      <a7:DxTransform id="ref-74">
+        <Offset><X>93</X><Y>-31</Y><Z>0</Z></Offset>
+        <XAxis><X>0</X><Y>0</Y><Z>1</Z></XAxis>
+        <YAxis><X>0</X><Y>1</Y><Z>0</Z></YAxis>
+      </a7:DxTransform>
+    </SOAP-ENV:Body></SOAP-ENV:Envelope>`;
+    const cm = parseCustomMechanicsXml(enc(xml));
+    expect(cm.hingeJoints).toHaveLength(1);
+    const h = cm.hingeJoints[0];
+    expect(h.target1).toBe("Arm");
+    expect(h.target2).toBe("Finger");
+    expect(h.point).toEqual([93, -31, 0]);
+    expect(h.minAngle).toBe(-40);
+    expect(h.maxAngle).toBe(50);
+    // (0,0,1) x (0,1,0) = (-1,0,0)
+    expect(h.axis[0]).toBeCloseTo(-1, 5);
+    expect(h.axis[1]).toBeCloseTo(0, 5);
+    expect(h.axis[2]).toBeCloseTo(0, 5);
   });
 });

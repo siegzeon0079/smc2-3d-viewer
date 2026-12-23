@@ -142,6 +142,9 @@ export function shouldCheckPair(bodyA, bodyB, options = {}) {
     if (bodyA.parentBodyId && bodyA.parentBodyId === bodyB.id) return false;
     if (bodyB.parentBodyId && bodyB.parentBodyId === bodyA.id) return false;
   }
+  if (options.ignoreSameModel === true && bodyA.groupId && bodyA.groupId === bodyB.groupId) {
+    return false;
+  }
   return true;
 }
 

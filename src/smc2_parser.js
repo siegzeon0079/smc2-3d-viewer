@@ -445,6 +445,7 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
   const partNamesByFile = new Map();
   const partOffsetsByFile = new Map();
   const directionByKey = new Map();
+  const hingeJoints = [];
   const motionPartByIndex = new Map();
   const motionItemsByIndex = new Map();
 
@@ -473,6 +474,43 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
         const tf = resolveSoapTransform3D(root, partOffsetEl.getAttribute("href"));
         if (tf) partOffsetsByFile.set(baseFile, tf);
       }
+    } else if (tag === "MechanicsJointItem") {
+      const settingEl = resolveRef(findChild(el, "JointSettingModel"));
+      if (!settingEl) continue;
+      const jointType = resolveChildText(settingEl, "JointType");
+      if (!/^hinge$/i.test(jointType)) continue;
+      const selectedKey = (childName) => {
+        const sel = resolveRef(findChild(el, childName));
+        if (!sel) return "";
+        let txt = (sel.textContent || "").trim();
+        if (!txt) {
+          const keyEl = findChild(sel, "ItemKey");
+          txt = keyEl ? (resolveRef(keyEl).textContent || "").trim() : "";
+        }
+        return cleanCustomItemKey(txt);
+      };
+      const jpEl = findChild(settingEl, "JointPoint");
+      const jp =
+        jpEl && jpEl.getAttribute("href")
+          ? resolveSoapTransform3D(root, jpEl.getAttribute("href"))
+          : null;
+      const point = jp ? [...jp.offset] : [0, 0, 0];
+      const axis = jp
+        ? normalizeVec3(
+            crossVec3(normalizeVec3(jp.xAxis, [1, 0, 0]), normalizeVec3(jp.yAxis, [0, 1, 0])),
+            [0, 0, 1]
+          )
+        : [0, 0, 1];
+      const minA = parseFloat(resolveChildText(settingEl, "MinimumAngle"));
+      const maxA = parseFloat(resolveChildText(settingEl, "MaximumAngle"));
+      hingeJoints.push({
+        target1: selectedKey("Target1_SelectedParts"),
+        target2: selectedKey("Target2_SelectedParts"),
+        point,
+        axis,
+        minAngle: Number.isFinite(minA) ? minA : null,
+        maxAngle: Number.isFinite(maxA) ? maxA : null
+      });
     } else if (tag === "MechanicsMovableDirectionModel") {
       const itemKey = resolveChildText(el, "ItemKey");
       if (!itemKey) continue;
@@ -483,11 +521,19 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
         rotCenterEl && rotCenterEl.getAttribute("href")
           ? resolveSoapTransform3D(root, rotCenterEl.getAttribute("href"))
           : null;
+      let rotateCenterHasAxes = false;
+      if (rotateCenter) {
+        const rcTarget = byId.get(rotCenterEl.getAttribute("href").replace(/^#/, "").trim());
+        rotateCenterHasAxes = Boolean(
+          rcTarget && findChild(rcTarget, "XAxis") && findChild(rcTarget, "YAxis")
+        );
+      }
       directionByKey.set(itemKey.toLowerCase(), {
         itemKey,
         mechanicsType,
         directionVector: dirVec,
-        rotateCenter
+        rotateCenter,
+        rotateCenterHasAxes
       });
     }
   }
@@ -563,25 +609,19 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
     let pivot = null;
     let rotAxis = null;
     let dir = null;
+    let pivotRelativeToBboxCenter = false;
 
     if (isRotate) {
       const rc = dirInfo.rotateCenter;
       pivot = rc ? [...rc.offset] : [0, 0, 0];
-      const d = dirInfo.directionVector || [0, 0, 1];
-      if (rc) {
+      pivotRelativeToBboxCenter = Boolean(rc);
+      if (rc && dirInfo.rotateCenterHasAxes) {
+        // Rotation axis is the Z axis of the RotateCenterPosition frame (X x Y).
         const vx = normalizeVec3(rc.xAxis, [1, 0, 0]);
         const vy = normalizeVec3(rc.yAxis, [0, 1, 0]);
-        const vz = normalizeVec3(crossVec3(vx, vy), [0, 0, 1]);
-        rotAxis = normalizeVec3(
-          [
-            d[0] * vx[0] + d[1] * vy[0] + d[2] * vz[0],
-            d[0] * vx[1] + d[1] * vy[1] + d[2] * vz[1],
-            d[0] * vx[2] + d[1] * vy[2] + d[2] * vz[2]
-          ],
-          [0, 0, 1]
-        );
+        rotAxis = normalizeVec3(crossVec3(vx, vy), [0, 0, 1]);
       } else {
-        rotAxis = normalizeVec3(d, [0, 0, 1]);
+        rotAxis = normalizeVec3(dirInfo.directionVector, [0, 0, 1]);
       }
     } else {
       dir = normalizeVec3(dirInfo.directionVector, [0, 0, 1]);
@@ -615,6 +655,7 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
       max,
       dir,
       pivot,
+      pivotRelativeToBboxCenter,
       rotAxis,
       startIoName,
       positionIoName
@@ -628,7 +669,8 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
     jointCount,
     partNamesByFile,
     partOffsetsByFile,
-    customMotionAxes
+    customMotionAxes,
+    hingeJoints
   };
 }
 
@@ -741,6 +783,7 @@ export function parseSmc2Entries(entries, displayName = "project.smc2", customPa
           partNamesByFile: cm ? cm.partNamesByFile : new Map(),
           partOffsetsByFile: cm ? cm.partOffsetsByFile : new Map(),
           customMotionAxes: cm ? cm.customMotionAxes : [],
+          hingeJoints: cm ? cm.hingeJoints : [],
           md: {
             mecha_type: "CustomMechanics",
             local_position: null,

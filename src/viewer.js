@@ -7,6 +7,7 @@ import {
   computeAxisBounds,
   getRotateSign,
   parsePoseValue,
+  solveFourBarLinkage,
   zyzEulerDegToQuaternion
 } from "./kinematics.js";
 import { parseMtlBytes } from "./obj_scanner.js";
@@ -170,6 +171,7 @@ const state = {
   collisionEnabled: true,
   stopOnCollision: true,
   ignoreAdjacent: true,
+  ignoreSameModel: false,
   useHullProxy: true,
   showHulls: false,
   hullCount: 0,
@@ -222,8 +224,106 @@ function addPivotMarker(parentGroup, pivotVec) {
   );
   marker.add(axes, ring);
   marker.userData.isPivotHelper = true;
+  ring.userData.isPivotHelper = true;
+  axes.userData.isPivotHelper = true;
   marker.visible = document.getElementById("chkPivots").checked;
   parentGroup.add(marker);
+}
+
+/**
+ * Detects a planar 4-bar hinge loop around a driven crank part and, if found,
+ * re-parents the passive rocker and coupler into pivot groups. Returns an
+ * updater(val) that re-solves the linkage for the crank's signed angle (deg),
+ * or null if no closed loop of Hinge joints exists for this crank.
+ * The crank's own RotationAxis is used as the linkage-plane axis.
+ */
+function buildFourBarUpdater(hingeJoints, crankSpec, partMap, attached, modelRoot) {
+  if (!Array.isArray(hingeJoints) || hingeJoints.length < 4 || !crankSpec.partName) return null;
+  const key = (n) => String(n || "").toLowerCase();
+  const findHinge = (a, b) =>
+    hingeJoints.find(
+      (h) =>
+        (key(h.target1) === key(a) && key(h.target2) === key(b)) ||
+        (key(h.target1) === key(b) && key(h.target2) === key(a))
+    ) || null;
+  const neighbors = (name) => {
+    const out = new Set();
+    for (const h of hingeJoints) {
+      if (key(h.target1) === key(name) && h.target2) out.add(h.target2);
+      if (key(h.target2) === key(name) && h.target1) out.add(h.target1);
+    }
+    return [...out];
+  };
+
+  const K = crankSpec.partName;
+  let loop = null;
+  for (const X of neighbors(K)) {
+    for (const R of neighbors(X)) {
+      if (key(R) === key(K)) continue;
+      for (const B of neighbors(K)) {
+        if (key(B) === key(X) || key(B) === key(R)) continue;
+        if (!findHinge(B, R)) continue;
+        const rockerPart = partMap.get(key(R));
+        const couplerPart = partMap.get(key(X));
+        if (!rockerPart || !couplerPart) continue;
+        if (attached.has(rockerPart.name) || attached.has(couplerPart.name)) continue;
+        loop = { X, R, B, rockerPart, couplerPart };
+        break;
+      }
+      if (loop) break;
+    }
+    if (loop) break;
+  }
+  if (!loop) return null;
+
+  const { X, R, B, rockerPart, couplerPart } = loop;
+  const crankPivot = findHinge(B, K).point;
+  const rockerPivot = findHinge(B, R).point;
+  const crankPin0 = findHinge(K, X).point;
+  const rockerPin0 = findHinge(R, X).point;
+  const axis = crankSpec.rotAxis || [0, 0, 1];
+  const axisVec = new THREE.Vector3(axis[0], axis[1], axis[2]).normalize();
+
+  const wrap = (part, pivotArr) => {
+    const pivotGroup = new THREE.Group();
+    const inner = new THREE.Group();
+    const pv = new THREE.Vector3(pivotArr[0], pivotArr[1], pivotArr[2]);
+    pivotGroup.position.copy(pv);
+    inner.position.copy(pv).negate();
+    inner.add(part.obj);
+    pivotGroup.add(inner);
+    modelRoot.add(pivotGroup);
+    attached.add(part.name);
+    return pivotGroup;
+  };
+  const rockerGroup = wrap(rockerPart, rockerPivot);
+  const couplerGroup = wrap(couplerPart, crankPin0);
+  rockerPart.parentName = B;
+  couplerPart.parentName = K;
+
+  let prevRockerPin = null;
+  return (val) => {
+    const angle = val * (crankSpec.rotSign || 1);
+    if (Math.abs(val) < 1e-9) prevRockerPin = null;
+    const res = solveFourBarLinkage({
+      crankPivot,
+      rockerPivot,
+      crankPin0,
+      rockerPin0,
+      axis,
+      crankAngleDeg: angle,
+      previousRockerPin: prevRockerPin
+    });
+    if (!res) return;
+    prevRockerPin = res.rockerPin;
+    rockerGroup.quaternion.setFromAxisAngle(axisVec, (res.rockerAngleDeg * Math.PI) / 180);
+    couplerGroup.position.set(
+      crankPin0[0] + res.couplerTranslation[0],
+      crankPin0[1] + res.couplerTranslation[1],
+      crankPin0[2] + res.couplerTranslation[2]
+    );
+    couplerGroup.quaternion.setFromAxisAngle(axisVec, (res.couplerAngleDeg * Math.PI) / 180);
+  };
 }
 
 function applyWireframe(enabled) {
@@ -336,6 +436,7 @@ function runCollisionCheck() {
   const prevCount = state.lastCollisions.length;
   const hits = collisionManager.detectCollisions({
     ignoreAdjacent: state.ignoreAdjacent,
+    ignoreSameModel: state.ignoreSameModel,
     updateWorldMatrices: true
   });
   collisionManager.applyHighlights(hits);
@@ -718,6 +819,12 @@ async function loadSmc2File(file) {
           if (axis.type === "rotate") {
             const pivotArr = axis.pivot || [0, 0, 0];
             const pivot = new THREE.Vector3(pivotArr[0], pivotArr[1], pivotArr[2]);
+            if (axis.pivotRelativeToBboxCenter) {
+              part.obj.updateMatrixWorld(true);
+              const meshRoot = part.obj.children[0] || part.obj;
+              const bbox = new THREE.Box3().setFromObject(meshRoot);
+              if (!bbox.isEmpty()) pivot.add(bbox.getCenter(new THREE.Vector3()));
+            }
             const pivotGroup = new THREE.Group();
             pivotGroup.position.copy(pivot);
             part.obj.position.sub(pivot);
@@ -736,7 +843,8 @@ async function loadSmc2File(file) {
               type: "rotate",
               dir: null,
               rotAxis: axis.rotAxis || [0, 0, 1],
-              rotSign: 1
+              rotSign: 1,
+              partName: part.name
             };
           } else {
             const dir = axis.dir || [0, 0, 1];
@@ -785,6 +893,15 @@ async function loadSmc2File(file) {
             ? `${rec.startIoName} (${rec.targets.length} parts)`
             : rec.positionIoName || rec.cleanName;
           const first = rec.targets[0];
+          const fourBarUpdaters = [];
+          for (const tSpec of rec.targets) {
+            if (tSpec.type !== "rotate") continue;
+            const upd = buildFourBarUpdater(pm.hingeJoints, tSpec, partMap, attached, modelRoot);
+            if (upd) fourBarUpdaters.push(upd);
+          }
+          const onApply = fourBarUpdaters.length
+            ? (v) => fourBarUpdaters.forEach((fn) => fn(v))
+            : undefined;
           modelControls.push({
             id: rec.id,
             label,
@@ -797,7 +914,8 @@ async function loadSmc2File(file) {
             rotAxis: first.rotAxis,
             rotSign: first.rotSign,
             target: first.target,
-            targets: rec.targets
+            targets: rec.targets,
+            onApply
           });
         }
       } else if (mecha.includes("aircylinder")) {
@@ -1275,6 +1393,10 @@ document.getElementById("chkStopOnCollision").addEventListener("change", (e) => 
 });
 document.getElementById("chkIgnoreAdjacent").addEventListener("change", (e) => {
   state.ignoreAdjacent = e.target.checked;
+  state.collisionDirty = true;
+});
+document.getElementById("chkIgnoreSameModel").addEventListener("change", (e) => {
+  state.ignoreSameModel = e.target.checked;
   state.collisionDirty = true;
 });
 document.getElementById("chkUseHulls").addEventListener("change", (e) => {
