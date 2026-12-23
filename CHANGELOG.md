@@ -4,6 +4,16 @@ All notable changes to `smc2-3d-viewer` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-22
+
+### Added
+- **Passive 4-Bar `Hinge` Linkage Solver (`src/smc2_parser.js`, `src/kinematics.js`, `src/viewer.js`):** Parsed passive `MechanicsJointItem` (`JointType: Hinge`) constraints and added `solveFourBarLinkage()` with rest-pose 2D cross-product assembly branch locking so parallel-jaw grippers translate fingers cleanly across `[-42°, +42°]` without crossed-branch flips.
+- **`Ignore Same-Model` Collision Filter (`index.html`, `src/collision.js`, `src/viewer.js`):** Added an `Ignore Same-Model` toggle in the Collision panel to suppress intra-model bolted/hinged part hits while keeping model-vs-model and workpiece collisions active.
+
+### Fixed
+- **`CustomMechanics` `RotationAxis` Pivots & Axes (`src/smc2_parser.js`, `src/viewer.js`):** Resolved `RotationAxis` pivots as `partBBoxCenter + RotateCenterPosition.Offset` and used `RotateCenterPosition`'s `ZAxis = XAxis × YAxis` so opposing symmetric arms close in-plane around their hub pins.
+- **Pivot-Ring Wireframe Isolation (`src/viewer.js`):** Tagged child `RingGeometry` helper meshes with `userData.isPivotHelper` so Wireframe mode no longer wireframes pivot rings.
+
 ## [Unreleased]
 
 ### Added
