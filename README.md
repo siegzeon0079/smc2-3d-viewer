@@ -27,6 +27,16 @@ npm run build    # portable single-file dist/index.html
 node scripts/batch_smoke_test.mjs <path-to-samples-dir>  # read-only batch archive check
 ```
 
-## Disclaimer
+## Notices & Disclaimers
 
-This tool is provided for **visual and educational inspection only**. It is **not safety-rated**, does not perform certified collision checking or controller code compilation, and must not be relied upon for machine commissioning or physical safety decisions.
+### Trademarks & Non-Affiliation
+OMRON and Sysmac Studio are registered trademarks of OMRON Corporation. Third-party automation brands (including CKD, Festo, IAI, OnRobot, Oriental Motor, and SCHUNK) are trademarks of their respective owners. This project is an independent open-source tool and is not affiliated with, endorsed by, or supported by OMRON Corporation or any hardware vendor.
+
+### Copyright & Clean-Room Policy
+Source code in this repository is licensed under the [MIT License](LICENSE); third-party open-source runtime dependencies are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No proprietary vendor `.smc2` archives, CAD meshes, manuals, or ShapeScripts are included or distributed in this repository; the built-in demo scene is 100% procedurally generated from primitive boxes and cylinders.
+
+### AI-Assisted Development
+AI-assisted software engineering tools were used during design, implementation, testing, and documentation of this project. All code, tests, and releases are reviewed and verified by the repository maintainer.
+
+### Visual / Educational Tooling Only (Non-Safety-Rated)
+Kinematic visualization and geometric BVH collision checks are provided for educational and offline visualization purposes only and are not safety-rated; never rely on this viewer for machine safety, physical clearance certification, or PLC commissioning without real-world verification.
