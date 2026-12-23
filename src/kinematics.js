@@ -163,4 +163,112 @@ export function applyControlValue(ctrl, val) {
   } else {
     applySingleControlTarget(ctrl, val);
   }
+  if (typeof ctrl.onApply === "function") ctrl.onApply(val);
+}
+
+const FOURBAR_EPS = 1e-9;
+
+function vecSub(a, b) {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+function vecDot(a, b) {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+function vecCross(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+function vecLen(a) {
+  return Math.hypot(a[0], a[1], a[2]);
+}
+
+/**
+ * Closed-form planar 4-bar linkage solver (pure math, WebGL-free).
+ * Crank rotates about `crankPivot`; the coupler joins `crankPin0` to `rockerPin0`;
+ * the rocker rotates about `rockerPivot`. All points are 3D arrays [x, y, z];
+ * `axis` is the (shared) rotation axis perpendicular to the linkage plane.
+ * Returns null when the linkage cannot be assembled at the requested angle.
+ *
+ * @param {{
+ *   crankPivot: number[], rockerPivot: number[], crankPin0: number[], rockerPin0: number[],
+ *   axis: number[], crankAngleDeg: number, previousRockerPin?: number[] | null
+ * }} p
+ * @returns {{ rockerAngleDeg: number, couplerTranslation: number[], couplerAngleDeg: number,
+ *   crankPin: number[], rockerPin: number[] } | null}
+ */
+export function solveFourBarLinkage({
+  crankPivot,
+  rockerPivot,
+  crankPin0,
+  rockerPin0,
+  axis,
+  crankAngleDeg,
+  previousRockerPin = null
+}) {
+  const alen = vecLen(axis || [0, 0, 0]);
+  if (alen < FOURBAR_EPS) return null;
+  const n = [axis[0] / alen, axis[1] / alen, axis[2] / alen];
+
+  // Orthonormal basis (u, v) perpendicular to n with u x v = n.
+  const seed = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+  const proj = vecDot(seed, n);
+  let u = [seed[0] - proj * n[0], seed[1] - proj * n[1], seed[2] - proj * n[2]];
+  const ul = vecLen(u);
+  u = [u[0] / ul, u[1] / ul, u[2] / ul];
+  const v = vecCross(n, u);
+
+  const to2 = (p) => {
+    const r = vecSub(p, crankPivot);
+    return [vecDot(r, u), vecDot(r, v)];
+  };
+  const nOffset = (p) => vecDot(vecSub(p, crankPivot), n);
+  const to3 = (p2, nOff) => [
+    crankPivot[0] + u[0] * p2[0] + v[0] * p2[1] + n[0] * nOff,
+    crankPivot[1] + u[1] * p2[0] + v[1] * p2[1] + n[1] * nOff,
+    crankPivot[2] + u[2] * p2[0] + v[2] * p2[1] + n[2] * nOff
+  ];
+
+  const rad = (crankAngleDeg * Math.PI) / 180;
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+  const cp0 = to2(crankPin0);
+  const rp0 = to2(rockerPin0);
+  const piv = to2(rockerPivot);
+  const c2 = [cp0[0] * cosA - cp0[1] * sinA, cp0[0] * sinA + cp0[1] * cosA];
+
+  const rockerLen = Math.hypot(rp0[0] - piv[0], rp0[1] - piv[1]);
+  const couplerLen = Math.hypot(rp0[0] - cp0[0], rp0[1] - cp0[1]);
+  const dx = c2[0] - piv[0];
+  const dy = c2[1] - piv[1];
+  const d = Math.hypot(dx, dy);
+  if (d < FOURBAR_EPS) return null;
+  const tol = 1e-6 * Math.max(1, rockerLen + couplerLen);
+  if (d > rockerLen + couplerLen + tol || d < Math.abs(rockerLen - couplerLen) - tol) return null;
+
+  const a = (rockerLen * rockerLen - couplerLen * couplerLen + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, rockerLen * rockerLen - a * a));
+  const mx = piv[0] + (a * dx) / d;
+  const my = piv[1] + (a * dy) / d;
+  const candA = [mx + (h * -dy) / d, my + (h * dx) / d];
+  const candB = [mx - (h * -dy) / d, my - (h * dx) / d];
+
+  const ref = previousRockerPin ? to2(previousRockerPin) : rp0;
+  const distA = Math.hypot(candA[0] - ref[0], candA[1] - ref[1]);
+  const distB = Math.hypot(candB[0] - ref[0], candB[1] - ref[1]);
+  const d2 = distA <= distB ? candA : candB;
+
+  const ang = (p, q) => Math.atan2(p[0] * q[1] - p[1] * q[0], p[0] * q[0] + p[1] * q[1]);
+  const rockerRad = ang([rp0[0] - piv[0], rp0[1] - piv[1]], [d2[0] - piv[0], d2[1] - piv[1]]);
+  const couplerRad = ang(
+    [rp0[0] - cp0[0], rp0[1] - cp0[1]],
+    [d2[0] - c2[0], d2[1] - c2[1]]
+  );
+
+  const crankPinOut = to3(c2, nOffset(crankPin0));
+  return {
+    rockerAngleDeg: (rockerRad * 180) / Math.PI,
+    couplerTranslation: vecSub(crankPinOut, crankPin0),
+    couplerAngleDeg: (couplerRad * 180) / Math.PI,
+    crankPin: crankPinOut,
+    rockerPin: to3(d2, nOffset(rockerPin0))
+  };
 }
