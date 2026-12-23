@@ -238,7 +238,14 @@ function addPivotMarker(parentGroup, pivotVec) {
  * The crank's own RotationAxis is used as the linkage-plane axis.
  */
 function buildFourBarUpdater(hingeJoints, crankSpec, partMap, attached, modelRoot) {
-  if (!Array.isArray(hingeJoints) || hingeJoints.length < 4 || !crankSpec.partName) return null;
+  if (
+    !Array.isArray(hingeJoints) ||
+    hingeJoints.length < 3 ||
+    !crankSpec.partName ||
+    !crankSpec.pivot
+  ) {
+    return null;
+  }
   const key = (n) => String(n || "").toLowerCase();
   const findHinge = (a, b) =>
     hingeJoints.find(
@@ -256,17 +263,30 @@ function buildFourBarUpdater(hingeJoints, crankSpec, partMap, attached, modelRoo
   };
 
   const K = crankSpec.partName;
+  const drivenNames = new Set([key(K)]);
+  if (Array.isArray(crankSpec.drivenNames)) {
+    for (const dn of crankSpec.drivenNames) drivenNames.add(key(dn));
+  }
+
+  // Match driven crank K with a 3-hinge chain: K <-> X (coupler) <-> R (rocker) <-> B (fixed base).
+  // No passive K <-> B hinge is required because K is driven by its RotationAxis.
   let loop = null;
   for (const X of neighbors(K)) {
+    if (drivenNames.has(key(X))) continue;
+    const couplerPart = partMap.get(key(X));
+    if (!couplerPart || attached.has(couplerPart.name)) continue;
+
     for (const R of neighbors(X)) {
-      if (key(R) === key(K)) continue;
-      for (const B of neighbors(K)) {
-        if (key(B) === key(X) || key(B) === key(R)) continue;
-        if (!findHinge(B, R)) continue;
-        const rockerPart = partMap.get(key(R));
-        const couplerPart = partMap.get(key(X));
-        if (!rockerPart || !couplerPart) continue;
-        if (attached.has(rockerPart.name) || attached.has(couplerPart.name)) continue;
+      if (key(R) === key(K) || drivenNames.has(key(R))) continue;
+      const rockerPart = partMap.get(key(R));
+      if (!rockerPart || attached.has(rockerPart.name)) continue;
+
+      for (const B of neighbors(R)) {
+        if (key(B) === key(K) || key(B) === key(X) || key(B) === key(R)) continue;
+        if (drivenNames.has(key(B))) continue;
+        const basePart = partMap.get(key(B));
+        if (!basePart) continue;
+        if (!findHinge(K, X) || !findHinge(X, R) || !findHinge(R, B)) continue;
         loop = { X, R, B, rockerPart, couplerPart };
         break;
       }
@@ -277,10 +297,10 @@ function buildFourBarUpdater(hingeJoints, crankSpec, partMap, attached, modelRoo
   if (!loop) return null;
 
   const { X, R, B, rockerPart, couplerPart } = loop;
-  const crankPivot = findHinge(B, K).point;
-  const rockerPivot = findHinge(B, R).point;
+  const crankPivot = [...crankSpec.pivot];
+  const rockerPivot = findHinge(R, B).point;
   const crankPin0 = findHinge(K, X).point;
-  const rockerPin0 = findHinge(R, X).point;
+  const rockerPin0 = findHinge(X, R).point;
   const axis = crankSpec.rotAxis || [0, 0, 1];
   const axisVec = new THREE.Vector3(axis[0], axis[1], axis[2]).normalize();
 
@@ -844,6 +864,7 @@ async function loadSmc2File(file) {
               dir: null,
               rotAxis: axis.rotAxis || [0, 0, 1],
               rotSign: 1,
+              pivot: [pivot.x, pivot.y, pivot.z],
               partName: part.name
             };
           } else {
@@ -894,9 +915,16 @@ async function loadSmc2File(file) {
             : rec.positionIoName || rec.cleanName;
           const first = rec.targets[0];
           const fourBarUpdaters = [];
+          const drivenNames = rec.targets.map((t) => t.partName).filter(Boolean);
           for (const tSpec of rec.targets) {
             if (tSpec.type !== "rotate") continue;
-            const upd = buildFourBarUpdater(pm.hingeJoints, tSpec, partMap, attached, modelRoot);
+            const upd = buildFourBarUpdater(
+              pm.hingeJoints,
+              { ...tSpec, drivenNames },
+              partMap,
+              attached,
+              modelRoot
+            );
             if (upd) fourBarUpdaters.push(upd);
           }
           const onApply = fourBarUpdaters.length

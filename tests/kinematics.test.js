@@ -7,6 +7,7 @@ import {
   computeAxisBounds,
   getRotateSign,
   parsePoseValue,
+  solveFourBarLinkage,
   zyzEulerDegToQuaternion
 } from "../src/kinematics.js";
 
@@ -125,5 +126,106 @@ describe("kinematics (W618-E1-10 Z-up / Z-Y-Z Euler)", () => {
     const localY = new THREE.Vector3(0, 1, 0).applyQuaternion(arm.quaternion);
     expect(localY.y).toBeCloseTo(0, 5);
     expect(localY.z).toBeCloseTo(1, 5);
+  });
+
+  it("solves planar parallelogram 4-bar linkage at 0, 20, and 42 deg with link preservation and -Z symmetry", () => {
+    const geom = {
+      crankPivot: [0, 0, 0],
+      rockerPivot: [20, 0, 0],
+      crankPin0: [0, 50, 0],
+      rockerPin0: [20, 50, 0]
+    };
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    const rockerLen0 = dist(geom.rockerPin0, geom.rockerPivot);
+    const couplerLen0 = dist(geom.rockerPin0, geom.crankPin0);
+    const crankLen0 = dist(geom.crankPin0, geom.crankPivot);
+
+    for (const angle of [0, 20, 42]) {
+      const pos = solveFourBarLinkage({ ...geom, axis: [0, 0, 1], crankAngleDeg: angle });
+      expect(pos).not.toBeNull();
+      expect(pos.rockerAngleDeg).toBeCloseTo(angle, 4);
+      expect(pos.couplerAngleDeg).toBeCloseTo(0, 4);
+      expect(Math.abs(dist(pos.crankPin, geom.crankPivot) - crankLen0)).toBeLessThan(1e-4);
+      expect(Math.abs(dist(pos.rockerPin, geom.rockerPivot) - rockerLen0)).toBeLessThan(1e-4);
+      expect(Math.abs(dist(pos.rockerPin, pos.crankPin) - couplerLen0)).toBeLessThan(1e-4);
+
+      const mirroredGeom = {
+        crankPivot: [0, 0, 0],
+        rockerPivot: [-20, 0, 0],
+        crankPin0: [0, 50, 0],
+        rockerPin0: [-20, 50, 0]
+      };
+      const neg = solveFourBarLinkage({ ...mirroredGeom, axis: [0, 0, -1], crankAngleDeg: angle });
+      expect(neg).not.toBeNull();
+      expect(neg.rockerAngleDeg).toBeCloseTo(angle, 4);
+      expect(neg.couplerAngleDeg).toBeCloseTo(0, 4);
+      expect(neg.crankPin[0]).toBeCloseTo(-pos.crankPin[0], 4);
+      expect(neg.crankPin[1]).toBeCloseTo(pos.crankPin[1], 4);
+    }
+
+    // Non-parallelogram unreachable configuration returns null
+    const unreachable = solveFourBarLinkage({
+      crankPivot: [0, 0, 0],
+      rockerPivot: [100, 0, 0],
+      crankPin0: [40, 0, 0],
+      rockerPin0: [60, 0, 0],
+      axis: [0, 0, 1],
+      crankAngleDeg: 90
+    });
+    expect(unreachable).toBeNull();
+  });
+
+  it("preserves rest-pose assembly mode on angled parallelogram jumps to +42 and -42 deg", () => {
+    const angled = {
+      crankPivot: [10, 5, 0],
+      rockerPivot: [27, 14, 0],
+      crankPin0: [48, -35, 0],
+      rockerPin0: [65, -26, 0],
+      axis: [0, 0, 1]
+    };
+    for (const angle of [42, -42]) {
+      const sol = solveFourBarLinkage({ ...angled, crankAngleDeg: angle });
+      expect(sol).not.toBeNull();
+      expect(Math.abs(sol.couplerAngleDeg)).toBeLessThan(1);
+    }
+  });
+
+  it("locks uncrossed branch on direct jumps across [-42, +42] deg for asymmetric RG2-like 4-bar (+Z and -Z)", () => {
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    // Asymmetric near-parallelogram matching OnRobot RG2 jaw proportions
+    const geomPosZ = {
+      crankPivot: [54.593, 8.717, 8.605],
+      rockerPivot: [71.5, 17.678, 0],
+      crankPin0: [93.241, -31.307, 0],
+      rockerPin0: [109.781, -21.813, 0],
+      axis: [0, 0, 1]
+    };
+    const geomNegZ = {
+      crankPivot: [54.594, 41.638, 8.605],
+      rockerPivot: [71.5, 32.678, 0],
+      crankPin0: [93.099, 81.766, 0],
+      rockerPin0: [109.677, 72.27, 0],
+      axis: [0, 0, -1]
+    };
+
+    for (const geom of [geomPosZ, geomNegZ]) {
+      const crankLen0 = dist(geom.crankPin0, geom.crankPivot);
+      const rockerLen0 = dist(geom.rockerPin0, geom.rockerPivot);
+      const couplerLen0 = dist(geom.rockerPin0, geom.crankPin0);
+
+      for (const angle of [-42, -20, 0, 20, 42]) {
+        const sol = solveFourBarLinkage({
+          ...geom,
+          crankAngleDeg: angle,
+          previousRockerPin: null
+        });
+        expect(sol).not.toBeNull();
+        expect(Math.abs(sol.couplerAngleDeg)).toBeLessThan(2);
+        expect(Math.abs(sol.rockerAngleDeg - angle)).toBeLessThan(2);
+        expect(Math.abs(dist(sol.crankPin, geom.crankPivot) - crankLen0)).toBeLessThan(1e-4);
+        expect(Math.abs(dist(sol.rockerPin, geom.rockerPivot) - rockerLen0)).toBeLessThan(1e-4);
+        expect(Math.abs(dist(sol.rockerPin, sol.crankPin) - couplerLen0)).toBeLessThan(1e-4);
+      }
+    }
   });
 });
