@@ -87,6 +87,38 @@ export function getRotateSign(properties) {
 }
 
 /**
+ * Bilingual stroke/length property lookup for AirCylinder and RobotTool models.
+ * Matches English and Japanese [mm] stroke/length keys while skipping time fields.
+ */
+export function parseStrokeProperty(properties, fallback = 100) {
+  const entries = Object.entries(properties || {});
+  for (const [k, rawVal] of entries) {
+    if (/time|時間/i.test(k)) continue;
+    if (/(?:stroke|travel|cylinder\s*length|開閉ストローク幅|ストローク長|シリンダ長)/i.test(k)) {
+      const num = parseFloat(rawVal);
+      if (Number.isFinite(num) && num > 0) return num;
+    }
+  }
+  return fallback;
+}
+
+/**
+ * Part-name matcher that restricts single-letter axis hints ("x", "y", "z", "r")
+ * to exact or delimited token matches so words like "finger1" do not match "r".
+ */
+export function matchesPartName(partKey, candidate) {
+  const k = String(partKey || "").toLowerCase();
+  const c = String(candidate || "").toLowerCase();
+  if (!k || !c) return false;
+  if (c.length <= 1) {
+    if (k === c) return true;
+    const escaped = c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:^|[_\\s-])${escaped}(?:$|[_\\s-])`).test(k);
+  }
+  return k.includes(c);
+}
+
+/**
  * Geometry-aware travel bounds: projects parent and mover Box3 corners onto
  * normalized MoveDirection to estimate physical rail travel without trusting
  * Sysmac's generic 1000 mm template placeholder.

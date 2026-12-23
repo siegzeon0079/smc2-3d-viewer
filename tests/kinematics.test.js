@@ -6,7 +6,9 @@ import {
   applyTransform3DToObject,
   computeAxisBounds,
   getRotateSign,
+  matchesPartName,
   parsePoseValue,
+  parseStrokeProperty,
   solveFourBarLinkage,
   zyzEulerDegToQuaternion
 } from "../src/kinematics.js";
@@ -227,5 +229,29 @@ describe("kinematics (W618-E1-10 Z-up / Z-Y-Z Euler)", () => {
         expect(Math.abs(dist(sol.rockerPin, sol.crankPin) - couplerLen0)).toBeLessThan(1e-4);
       }
     }
+  });
+
+  it("matches single-letter axis tokens without false substring hits", () => {
+    expect(matchesPartName("finger1", "r")).toBe(false);
+    expect(matchesPartName("carrier", "r")).toBe(false);
+    expect(matchesPartName("r", "r")).toBe(true);
+    expect(matchesPartName("axis_r", "r")).toBe(true);
+    expect(matchesPartName("theta", "theta")).toBe(true);
+  });
+
+  it("parses English and Japanese stroke/length properties while skipping time", () => {
+    expect(
+      parseStrokeProperty({
+        "Air cylinder:Cylinder Travel Time[s]": "0.5",
+        "Air cylinder:Cylinder length[mm]": "13.2"
+      }, 100)
+    ).toBeCloseTo(13.2, 5);
+    expect(
+      parseStrokeProperty({
+        "チャック:ストローク時間[s]": "0.5",
+        "チャック:開閉ストローク幅[mm]": "60"
+      }, 100)
+    ).toBe(60);
+    expect(parseStrokeProperty({ "Y Stage:Length": "1000" }, 100)).toBe(100);
   });
 });

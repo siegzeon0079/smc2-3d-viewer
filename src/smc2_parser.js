@@ -446,6 +446,7 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
   const partOffsetsByFile = new Map();
   const directionByKey = new Map();
   const hingeJoints = [];
+  const parentChildJoints = [];
   const motionPartByIndex = new Map();
   const motionItemsByIndex = new Map();
 
@@ -478,7 +479,6 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
       const settingEl = resolveRef(findChild(el, "JointSettingModel"));
       if (!settingEl) continue;
       const jointType = resolveChildText(settingEl, "JointType");
-      if (!/^hinge$/i.test(jointType)) continue;
       const selectedKey = (childName) => {
         const sel = resolveRef(findChild(el, childName));
         if (!sel) return "";
@@ -489,6 +489,19 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
         }
         return cleanCustomItemKey(txt);
       };
+      if (/^(parentchild|fixed)$/i.test(jointType)) {
+        const parentKey = selectedKey("Target1_SelectedParts");
+        const childKey = selectedKey("Target2_SelectedParts");
+        if (parentKey && childKey) {
+          parentChildJoints.push({
+            parent: parentKey,
+            child: childKey,
+            jointType
+          });
+        }
+        continue;
+      }
+      if (!/^hinge$/i.test(jointType)) continue;
       const jpEl = findChild(settingEl, "JointPoint");
       const jp =
         jpEl && jpEl.getAttribute("href")
@@ -670,8 +683,45 @@ export function parseCustomMechanicsXml(bytes, customParseXml) {
     partNamesByFile,
     partOffsetsByFile,
     customMotionAxes,
-    hingeJoints
+    hingeJoints,
+    parentChildJoints
   };
+}
+
+export function parseAxisLimitsXml(bytes, customParseXml) {
+  const root = parseXmlBytes(bytes, customParseXml);
+  if (!root) return null;
+  const getSetting = (tagName) => {
+    const all = root.getElementsByTagName("*");
+    for (let i = 0; i < all.length; i++) {
+      if (xmlLocalName(all[i]) === tagName) {
+        return {
+          value: findText(all[i], "CurrentValue"),
+          enabled: findText(all[i], "IsEnabled").toLowerCase()
+        };
+      }
+    }
+    return null;
+  };
+  const mode = getSetting("NexAxisSoftwareLimitMode");
+  if (!mode || !mode.value || /invalid/i.test(mode.value) || mode.enabled === "false") {
+    return null;
+  }
+  const neg = getSetting("NexAxisNegativeSoftwareLimit");
+  const pos = getSetting("NexAxisPositiveSoftwareLimit");
+  if (!neg || !pos || neg.enabled === "false" || pos.enabled === "false") return null;
+  const lo = parseFloat(neg.value);
+  const hi = parseFloat(pos.value);
+  if (
+    !Number.isFinite(lo) ||
+    !Number.isFinite(hi) ||
+    hi <= lo ||
+    Math.abs(lo) >= 2147483647 ||
+    Math.abs(hi) >= 2147483647
+  ) {
+    return null;
+  }
+  return { min: lo, max: hi };
 }
 
 export function parseSmc2Entries(entries, displayName = "project.smc2", customParseXml) {
@@ -708,6 +758,7 @@ export function parseSmc2Entries(entries, displayName = "project.smc2", customPa
 
   const models = [];
   const primitives = [];
+  const axisLimits = {};
   let shapeScripts = 0;
 
   for (const oemBytes of oemFiles) {
@@ -784,6 +835,7 @@ export function parseSmc2Entries(entries, displayName = "project.smc2", customPa
           partOffsetsByFile: cm ? cm.partOffsetsByFile : new Map(),
           customMotionAxes: cm ? cm.customMotionAxes : [],
           hingeJoints: cm ? cm.hingeJoints : [],
+          parentChildJoints: cm ? cm.parentChildJoints : [],
           md: {
             mecha_type: "CustomMechanics",
             local_position: null,
@@ -815,6 +867,18 @@ export function parseSmc2Entries(entries, displayName = "project.smc2", customPa
             geom: primXml ? parseSoapPrimitiveXml(primXml, sub, customParseXml) : null
           });
         }
+      } else if (entType === "AxisSettingEntity" && name && entityId) {
+        const target = entityId.toLowerCase();
+        let axXml = null;
+        for (const xf of xmlFiles) {
+          const stem = xf.lower.split("/").pop().replace(/\.xml$/i, "");
+          if (stem === target || (target && stem.endsWith(target))) {
+            axXml = xf.bytes;
+            if (stem === target) break;
+          }
+        }
+        const lim = axXml ? parseAxisLimitsXml(axXml, customParseXml) : null;
+        if (lim) axisLimits[name.toLowerCase()] = lim;
       }
     }
   }
@@ -823,6 +887,7 @@ export function parseSmc2Entries(entries, displayName = "project.smc2", customPa
     projectName: displayName,
     models,
     primitives,
+    axisLimits,
     cadCount,
     cadObjCount: cadObjFiles.length,
     cadMtlFiles,

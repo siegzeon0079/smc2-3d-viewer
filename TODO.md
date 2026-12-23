@@ -29,3 +29,11 @@
 - [x] **Passive `MechanicsJointItem` (`Hinge`) 4-bar linkage solver:** Parsed and solved closed-loop passive hinge constraints (`Target1_SelectedParts` / `Target2_SelectedParts`, `JointPoint`, angle limits) in `solveFourBarLinkage` with rest-pose 2D cross-product branch locking so parallel-jaw grippers translate fingers cleanly across `[-42°, +42°]`.
 - [x] **`Ignore Same-Model` collision toggle:** Added UI toggle (`Ignore Same-Model`) to suppress intra-model bolted/hinged part hits while keeping model-vs-model and workpiece collisions active.
 - [x] **Pivot-ring wireframe leak fix:** Tagged child `RingGeometry` meshes (not only the parent helper `Group`) with `isPivotHelper` so Wireframe mode does not wireframe pivot rings.
+
+## V3b — Kinematics & Bounds Polish
+
+- [x] **Exact/token matching for single-letter axis hints (`matchesPartName`):** Prevented `"r"`/`"x"`/`"y"`/`"z"` substring collisions (e.g., `finger1` falsely matching `pTheta` and rotating around `(0, 0, 0)`).
+- [x] **`RobotTool` 2-finger parallel gripper handler:** Added synchronized opposing-direction linear `Chuck`/`Grip` control for `RobotTool2_SingleSolenoidType` and `RobotTool2_DoubleSolenoidType` using `±stroke / 2` from rest pose.
+- [x] **Bilingual `[mm]` stroke/length property parser (`parseStrokeProperty`):** Parsed English and Japanese stroke/length fields (`Cylinder length[mm]`, `開閉ストローク幅[mm]`, `Stroke`, `Travel`, excluding `Time`/`時間`) for `AirCylinder` and `RobotTool` models.
+- [x] **`CustomMechanics` `ParentChild` / `Fixed` joint parenting:** Parsed `MechanicsJointItem` `ParentChild` and `Fixed` joints and re-parented child attachments under their parent's moving group so bolted attachments ride with driven jaws.
+- [x] **PLC `AxisSettingEntity` software limits (`parseAxisLimitsXml`):** Parsed enabled `NexAxisNegativeSoftwareLimit` / `NexAxisPositiveSoftwareLimit` from axis XML files to clamp servo stage sliders to their configured travel limits instead of raw bounding-box overlap.

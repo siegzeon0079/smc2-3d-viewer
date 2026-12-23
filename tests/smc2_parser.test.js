@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeDotNetArgb,
   inspectOuterZip,
+  parseAxisLimitsXml,
   parseCustomMechanicsXml,
   parseModelDataXml,
   parseSmc2Entries,
@@ -381,5 +382,34 @@ describe("smc2_parser", () => {
     expect(h.axis[0]).toBeCloseTo(-1, 5);
     expect(h.axis[1]).toBeCloseTo(0, 5);
     expect(h.axis[2]).toBeCloseTo(0, 5);
+    expect(cm.parentChildJoints).toEqual([
+      { parent: "Arm", child: "Finger", jointType: "Fixed" }
+    ]);
+  });
+
+  it("parses ParentChild joints and AxisSettingEntity software limits", () => {
+    const oem = `<?xml version="1.0"?>
+    <sysmac><Entity type="AxisSettingEntity" id="ax-1" name="MC_AxisY" /></sysmac>`;
+    const axXml = `<?xml version="1.0"?>
+    <Axis>
+      <NexAxisSoftwareLimitMode><CurrentValue>NexAxisValidForFeedbackValueImmediateStop</CurrentValue><IsEnabled>true</IsEnabled></NexAxisSoftwareLimitMode>
+      <NexAxisNegativeSoftwareLimit><CurrentValue>-19</CurrentValue><IsEnabled>true</IsEnabled></NexAxisNegativeSoftwareLimit>
+      <NexAxisPositiveSoftwareLimit><CurrentValue>295</CurrentValue><IsEnabled>true</IsEnabled></NexAxisPositiveSoftwareLimit>
+    </Axis>`;
+    const disabledAxXml = `<?xml version="1.0"?>
+    <Axis>
+      <NexAxisSoftwareLimitMode><CurrentValue>NexAxisInvalid</CurrentValue><IsEnabled>true</IsEnabled></NexAxisSoftwareLimitMode>
+      <NexAxisNegativeSoftwareLimit><CurrentValue>-19</CurrentValue><IsEnabled>true</IsEnabled></NexAxisNegativeSoftwareLimit>
+      <NexAxisPositiveSoftwareLimit><CurrentValue>295</CurrentValue><IsEnabled>true</IsEnabled></NexAxisPositiveSoftwareLimit>
+    </Axis>`;
+
+    expect(parseAxisLimitsXml(enc(axXml))).toEqual({ min: -19, max: 295 });
+    expect(parseAxisLimitsXml(enc(disabledAxXml))).toBeNull();
+
+    const parsed = parseSmc2Entries({
+      "proj/root.oem": enc(oem),
+      "proj/ax-1.xml": enc(axXml)
+    });
+    expect(parsed.axisLimits).toEqual({ mc_axisy: { min: -19, max: 295 } });
   });
 });

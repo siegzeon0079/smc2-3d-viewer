@@ -6,7 +6,9 @@ import {
   applyTransform3DToObject,
   computeAxisBounds,
   getRotateSign,
+  matchesPartName,
   parsePoseValue,
+  parseStrokeProperty,
   solveFourBarLinkage,
   zyzEulerDegToQuaternion
 } from "./kinematics.js";
@@ -774,7 +776,7 @@ async function loadSmc2File(file) {
         }
         for (const [k, v] of partMap.entries()) {
           for (const c of candidates) {
-            if (k.includes(c)) return v;
+            if (matchesPartName(k, c)) return v;
           }
         }
         return null;
@@ -813,10 +815,16 @@ async function loadSmc2File(file) {
         return v && v.name ? v.name : fallback;
       };
 
+      const getAxisLimit = (varName) => {
+        if (!varName || !parsedArchive.axisLimits) return null;
+        return parsedArchive.axisLimits[String(varName).toLowerCase()] || null;
+      };
+
       if (Array.isArray(pm.customMotionAxes) && pm.customMotionAxes.length > 0) {
         const baseName = pBase ? pBase.name : null;
         const groupedMap = new Map();
         const groupedOrder = [];
+        const partContainerMap = new Map();
 
         for (let ai = 0; ai < pm.customMotionAxes.length; ai++) {
           const axis = pm.customMotionAxes[ai];
@@ -853,6 +861,7 @@ async function loadSmc2File(file) {
             attached.add(part.name);
             addPivotMarker(pivotGroup, new THREE.Vector3(0, 0, 0));
             modelRoot.add(pivotGroup);
+            partContainerMap.set(part.name.toLowerCase(), { container: pivotGroup, pivot });
 
             if (min === null || max === null || max <= min) {
               min = -90;
@@ -875,6 +884,7 @@ async function loadSmc2File(file) {
               max = bounds.max;
             }
             const g = attach(modelRoot, part, baseName);
+            if (g) partContainerMap.set(part.name.toLowerCase(), { container: g, pivot: null });
             targetSpec = {
               target: g,
               type: "linear",
@@ -946,9 +956,25 @@ async function loadSmc2File(file) {
             onApply
           });
         }
+
+        for (const pc of pm.parentChildJoints || []) {
+          const parentKey = (pc.parent || "").toLowerCase();
+          const childKey = (pc.child || "").toLowerCase();
+          const childRec = partMap.get(childKey);
+          const parentInfo = partContainerMap.get(parentKey);
+          if (!childRec || attached.has(childRec.name) || !parentInfo) continue;
+          if (parentInfo.pivot) {
+            childRec.obj.position.sub(parentInfo.pivot);
+          }
+          parentInfo.container.add(childRec.obj);
+          attached.add(childRec.name);
+          const parentRec = partMap.get(parentKey);
+          childRec.parentName = parentRec ? parentRec.name : pc.parent;
+          partContainerMap.set(childKey, { container: childRec.obj, pivot: null });
+        }
       } else if (mecha.includes("aircylinder")) {
         const mover = attach(modelRoot, pTable || partList.find((p) => !attached.has(p.name)), pBase ? pBase.name : null);
-        const stroke = parseFloat(pm.md.properties.Stroke || pm.md.properties.Travel) || 100;
+        const stroke = parseStrokeProperty(pm.md.properties, 100);
         const dir = getDir(0, "", [0, 0, 1]);
         if (mover) {
           modelControls.push({
@@ -964,20 +990,47 @@ async function loadSmc2File(file) {
             target: mover
           });
         }
+      } else if (mecha.includes("robottool")) {
+        const fingers = partList.filter((p) => !attached.has(p.name));
+        const stroke = parseStrokeProperty(pm.md.properties, 60);
+        const halfStroke = stroke / 2;
+        const fallbackDirs = [[1, 0, 0], [-1, 0, 0]];
+        const targets = [];
+        for (let fi = 0; fi < fingers.length; fi++) {
+          const g = attach(modelRoot, fingers[fi], pBase ? pBase.name : null);
+          if (!g) continue;
+          const dir = getDir(fi, "", fallbackDirs[fi % fallbackDirs.length]);
+          targets.push({ target: g, type: "linear", dir });
+        }
+        if (targets.length > 0) {
+          modelControls.push({
+            id: `${pm.entity_id}_grip`,
+            label: getVarName(0, `${pm.name} (Grip)`),
+            type: "linear",
+            unit: "mm",
+            min: -halfStroke,
+            max: halfStroke,
+            value: 0,
+            dir: targets[0].dir,
+            target: targets[0].target,
+            targets
+          });
+        }
       } else if (pX || pY || pZ || pTheta) {
         let parent = modelRoot;
         let parentPartName = pBase ? pBase.name : null;
         let varIdx = 0;
 
         if (pX) {
+          const lblX = getVarName(varIdx++, `${pm.name}.X`);
           const dirX = getDir(0, "x", [1, 0, 0]);
-          const bX = computeAxisBounds(pBase ? pBase.obj : parent, pX.obj, dirX, 200);
+          const bX = getAxisLimit(lblX) || computeAxisBounds(pBase ? pBase.obj : parent, pX.obj, dirX, 200);
           const g = attach(parent, pX, parentPartName);
           parent = g;
           parentPartName = pX.name;
           modelControls.push({
             id: `${pm.entity_id}_x`,
-            label: getVarName(varIdx++, `${pm.name}.X`),
+            label: lblX,
             type: "linear",
             unit: "mm",
             min: bX.min,
@@ -988,14 +1041,15 @@ async function loadSmc2File(file) {
           });
         }
         if (pY) {
+          const lblY = getVarName(varIdx++, `${pm.name}.Y`);
           const dirY = getDir(1, "y", [0, 1, 0]);
-          const bY = computeAxisBounds(pX ? pX.obj : (pBase ? pBase.obj : parent), pY.obj, dirY, 200);
+          const bY = getAxisLimit(lblY) || computeAxisBounds(pX ? pX.obj : (pBase ? pBase.obj : parent), pY.obj, dirY, 200);
           const g = attach(parent, pY, parentPartName);
           parent = g;
           parentPartName = pY.name;
           modelControls.push({
             id: `${pm.entity_id}_y`,
-            label: getVarName(varIdx++, `${pm.name}.Y`),
+            label: lblY,
             type: "linear",
             unit: "mm",
             min: bY.min,
@@ -1006,14 +1060,15 @@ async function loadSmc2File(file) {
           });
         }
         if (pZ) {
+          const lblZ = getVarName(varIdx++, `${pm.name}.Z`);
           const dirZ = getDir(2, "z", [0, 0, -1]);
-          const bZ = computeAxisBounds(pY ? pY.obj : (pX ? pX.obj : parent), pZ.obj, dirZ, 120);
+          const bZ = getAxisLimit(lblZ) || computeAxisBounds(pY ? pY.obj : (pX ? pX.obj : parent), pZ.obj, dirZ, 120);
           const g = attach(parent, pZ, parentPartName);
           parent = g;
           parentPartName = pZ.name;
           modelControls.push({
             id: `${pm.entity_id}_z`,
-            label: getVarName(varIdx++, `${pm.name}.Z`),
+            label: lblZ,
             type: "linear",
             unit: "mm",
             min: bZ.min,
@@ -1055,12 +1110,13 @@ async function loadSmc2File(file) {
           });
         }
       } else if (pTable) {
+        const lbl0 = getVarName(0, `${pm.name}.Axis`);
         const dir0 = getDir(0, "", [0, 1, 0]);
-        const b0 = computeAxisBounds(pBase ? pBase.obj : modelRoot, pTable.obj, dir0, 250);
+        const b0 = getAxisLimit(lbl0) || computeAxisBounds(pBase ? pBase.obj : modelRoot, pTable.obj, dir0, 250);
         const g = attach(modelRoot, pTable, pBase ? pBase.name : null);
         modelControls.push({
           id: `${pm.entity_id}_axis0`,
-          label: getVarName(0, `${pm.name}.Axis`),
+          label: lbl0,
           type: "linear",
           unit: "mm",
           min: b0.min,
