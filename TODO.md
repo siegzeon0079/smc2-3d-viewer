@@ -21,3 +21,11 @@
 - [x] **V2b — Optional `.hulobj` convex-hull decoding & Web Worker `.obj` parsing:** Binary protobuf `.hulobj` decoder (`src/hulobj_parser.js`), hull wireframe & proxy collision integration (`src/collision.js`, `src/viewer.js`, `index.html`), pooled inline Blob Web Worker `.obj` scanner (`src/obj_worker.js`), synthetic tests (`tests/hulobj_parser.test.js`, `tests/obj_worker.test.js`), batch smoke-test CLI (`scripts/batch_smoke_test.mjs`), and documentation updates.
 - [x] **V2c — `CustomMechanics` motion axes, `<PartsOffset>`, & synchronized gripper sliders:** Parsed `MechanicsMovableDirectionModel`, `MovableMotionPart*` waypoints, `RotateCenterPosition` basis transforms, and `<PartsOffset>` (`src/smc2_parser.js`); added multi-target synchronized linear controls and arbitrary `rotAxis` rotation (`src/kinematics.js`, `src/viewer.js`); added synthetic tests, `Controls` batch smoke column, and docs updates.
 - [x] **V2d — GitHub Pages auto-deploy (`.github/workflows/pages.yml`):** Automated `lint` → `test` → `build` → `deploy-pages` workflow on pushes to `main`, plus Live Demo link in `README.md`.
+
+## V3a — `v0.3.0` Polish
+
+- [ ] **`CustomMechanics` `RotationAxis` pivot origin:** Treat `RotateCenterPosition.Offset` as relative to the part's bounding-box center (not `(0, 0, 0)`) so rotary arms pivot on their hub pin instead of detaching.
+- [ ] **`CustomMechanics` `RotationAxis` axis vector:** Use `RotateCenterPosition`'s `ZAxis = XAxis × YAxis` (not `DirectionVector`) for `RotationAxis` joints so opposing symmetric arms (e.g., `+Z` / `-Z`) close in-plane.
+- [ ] **Passive `MechanicsJointItem` (`Hinge`) 4-bar linkage solver:** Parse and solve closed-loop passive hinge constraints (`Target1_SelectedParts` / `Target2_SelectedParts`, `JointPoint`, angle limits) so parallel-jaw grippers translate fingers cleanly.
+- [ ] **`Ignore Same-Model` collision toggle:** Add a UI toggle to suppress intra-model bolted/hinged part hits while keeping model-vs-model and workpiece collisions active.
+- [ ] **Pivot-ring wireframe leak fix:** Tag child `RingGeometry` meshes (not only the parent helper `Group`) with `isPivotHelper` so Wireframe mode does not wireframe pivot rings.
