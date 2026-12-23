@@ -1,6 +1,6 @@
 {
   "name": "smc2-3d-viewer",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Clean-room client-side 3D viewer for Sysmac Studio .smc2 archives",
