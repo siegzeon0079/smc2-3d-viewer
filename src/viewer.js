@@ -458,27 +458,27 @@ function loadSyntheticDemo() {
 
   const zGroup = new THREE.Group();
   zGroup.add(
-    makeBox(54, 48, 36, accentBlue(), 48, 0, 200),
-    makeCyl(16, 48, metalLight(), 64, 0, 152)
+    makeBox(54, 48, 36, accentBlue(), 54, 0, 200),
+    makeCyl(16, 48, metalLight(), 76, 0, 152)
   );
   yGroup.add(zGroup);
 
-  const pivotPos = new THREE.Vector3(64, 0, 152);
+  const pivotPos = new THREE.Vector3(76, 0, 152);
   const thetaPivot = new THREE.Group();
   thetaPivot.position.copy(pivotPos);
   const thetaInner = new THREE.Group();
   thetaInner.position.copy(pivotPos).negate();
   thetaInner.add(
-    makeCyl(22, 14, accentAmber(), 64, 0, 138),
-    makeBox(52, 14, 10, accentAmber(), 64, 0, 128),
-    makeBox(10, 10, 28, metalLight(), 43, 0, 100),
-    makeBox(10, 10, 28, metalLight(), 85, 0, 100)
+    makeCyl(22, 14, accentAmber(), 76, 0, 138),
+    makeBox(52, 14, 10, accentAmber(), 76, 0, 128),
+    makeBox(10, 10, 28, metalLight(), 55, 0, 100),
+    makeBox(10, 10, 28, metalLight(), 97, 0, 100)
   );
   thetaPivot.add(thetaInner);
   addPivotMarker(thetaPivot, new THREE.Vector3(0, 0, 0));
   zGroup.add(thetaPivot);
 
-  const primWorkpiece = makeBox(60, 60, 24, accentEmerald(), 64, 0, 22.5);
+  const primWorkpiece = makeBox(60, 60, 24, accentEmerald(), 76, 0, 22.5);
   const primCylinder = makeCyl(
     18,
     36,
