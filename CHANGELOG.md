@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **CSV/JSON Motion Trace Parser & Interpolation Engine (V4.1):** Added `src/motion_trace.js`, a pure zero-DOM/zero-Three.js motion trace parser for CSV and JSON traces with normalized millisecond timelines, linear interpolation/clamping, and token-safe channel-to-mechanism mapping for the Wave 4 playback HUD and SoftHMI telemetry bridge.
 - **GitHub Pages Auto-Deploy (`.github/workflows/pages.yml`, `README.md`):** Added a GitHub Actions workflow to lint, test, build `dist/index.html`, and deploy to GitHub Pages on pushes to `main` (plus `workflow_dispatch`), and linked the live demo in `README.md`.
 - **`CustomMechanics` Motion Axes & `<PartsOffset>` (`src/smc2_parser.js`, `src/kinematics.js`, `src/viewer.js`):** Extended `parseCustomMechanicsXml()` to parse per-part `<PartsOffset>`, `MechanicsMovableDirectionModel` (`LinearAxis` / `RotationAxis`, `DirectionVector`, `RotateCenterPosition`), `MovableMotionPart*` I/O names and waypoint ranges, and `MechanicsJointItemCount`.
 - **Synchronized Multi-Target Controls (`src/kinematics.js`, `src/viewer.js`):** Extended `applyControlValue()` to support synchronized `targets[]` arrays and arbitrary `rotAxis` quaternion rotations; viewer groups `CustomMechanics` axes sharing a `StartIoName`, type, and `[min, max]` range into a single synchronized slider (e.g., dual-jaw grippers).

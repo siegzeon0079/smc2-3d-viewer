@@ -1,5 +1,11 @@
 # `smc2-3d-viewer` TODO
 
+## V4 — Motion Replay & Telemetry
+
+- [ ] **V4.1 — CSV/JSON Motion Trace Parser & Interpolation Engine (`src/motion_trace.js`):** Add zero-DOM, zero-Three.js CSV/JSON motion trace normalization, linear time interpolation, channel/mechanism mapping, and synthetic Vitest coverage for the Wave 4 playback HUD and SoftHMI telemetry bridge.
+- [ ] **V4.2 — Playback HUD:** Use normalized motion traces to drive the Wave 4 viewer playback controls and timeline.
+- [ ] **V4.3 — SoftHMI Telemetry Bridge:** Bridge trace channels and sampled values into SoftHMI telemetry integrations.
+
 ## V1 — Standalone `.smc2` 3D Viewer MVP (Clean-Room)
 
 - [x] **V1a — Repo bootstrap & clean-room hygiene:** Initialized `smc2-3d-viewer` on `main` with MIT `LICENSE`, `README.md`, `THIRD_PARTY_NOTICES.md`, `.gitignore`, `package.json`, `eslint.config.js`, `src/`, `tests/`, and `TODO.md`.
