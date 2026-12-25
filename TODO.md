@@ -2,8 +2,8 @@
 
 ## V4 — Motion Replay & Telemetry
 
-- [ ] **V4.1 — CSV/JSON Motion Trace Parser & Interpolation Engine (`src/motion_trace.js`):** Add zero-DOM, zero-Three.js CSV/JSON motion trace normalization, linear time interpolation, channel/mechanism mapping, and synthetic Vitest coverage for the Wave 4 playback HUD and SoftHMI telemetry bridge.
-- [ ] **V4.2 — Playback HUD:** Use normalized motion traces to drive the Wave 4 viewer playback controls and timeline.
+- [x] **V4.1 — CSV/JSON Motion Trace Parser & Interpolation Engine (`src/motion_trace.js`):** Add zero-DOM, zero-Three.js CSV/JSON motion trace normalization, linear time interpolation, channel/mechanism mapping, and synthetic Vitest coverage for the Wave 4 playback HUD and SoftHMI telemetry bridge.
+- [x] **V4.2 — Motion Replay HUD:** Load CSV/JSON traces in the viewer, map trace channels to mechanisms, and drive playback controls and timeline.
 - [ ] **V4.3 — SoftHMI Telemetry Bridge:** Bridge trace channels and sampled values into SoftHMI telemetry integrations.
 
 ## V1 — Standalone `.smc2` 3D Viewer MVP (Clean-Room)

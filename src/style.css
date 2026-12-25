@@ -313,6 +313,62 @@ body {
   gap: 6px;
 }
 
+.motion-replay {
+  display: block;
+  padding: 8px 10px;
+}
+
+.motion-replay summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.motion-replay-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.motion-load-row,
+.motion-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.motion-status {
+  color: #94a3b8;
+  font-size: 11px;
+  min-height: 14px;
+  overflow-wrap: anywhere;
+}
+
+.motion-status.error {
+  color: #fca5a5;
+}
+
+.motion-loop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.motion-speed {
+  height: 25px;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+
+.motion-time {
+  color: #7dd3fc;
+  font-size: 11px;
+  text-align: right;
+}
+
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
