@@ -1,5 +1,7 @@
 # `smc2-3d-viewer`
 
+[English](README.md) | [Spanish / Español](README.es.md)
+
 Clean-room, 100% client-side in-browser 3D viewer for Sysmac Studio `.smc2` (and `.zip`-wrapped) archives.
 
 ## Live Demo
