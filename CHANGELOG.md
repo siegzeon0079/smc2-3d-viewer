@@ -4,6 +4,15 @@ All notable changes to `smc2-3d-viewer` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+## [0.4.0] - 2026-12-24
+
+### Added
+- **Opt-In Local WebSocket Telemetry (V4.3):** Added a pure, testable localhost-only `ws://` telemetry client with explicit connect/disconnect controls and live mechanism-frame application, while preserving offline/no-network behavior by default.
+- **Motion Replay HUD & Trace Loader (V4.2):** Added a collapsible viewer Motion Replay panel for CSV/JSON trace loading, channel/mechanism matching, play/pause/reset, looping, playback speed, timeline scrubbing, and animation-frame replay synchronized with existing mechanism controls.
+- **CSV/JSON Motion Trace Parser & Interpolation Engine (V4.1):** Added `src/motion_trace.js`, a pure zero-DOM/zero-Three.js motion trace parser for CSV and JSON traces with normalized millisecond timelines, linear interpolation/clamping, and token-safe channel-to-mechanism mapping for the Wave 4 playback HUD and SoftHMI telemetry bridge.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
@@ -14,12 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **`CustomMechanics` `RotationAxis` Pivots & Axes (`src/smc2_parser.js`, `src/viewer.js`):** Resolved `RotationAxis` pivots as `partBBoxCenter + RotateCenterPosition.Offset` and used `RotateCenterPosition`'s `ZAxis = XAxis × YAxis` so opposing symmetric arms close in-plane around their hub pins.
 - **Pivot-Ring Wireframe Isolation (`src/viewer.js`):** Tagged child `RingGeometry` helper meshes with `userData.isPivotHelper` so Wireframe mode no longer wireframes pivot rings.
 
-## [Unreleased]
-
 ### Added
-- **Opt-In Local WebSocket Telemetry (V4.3):** Added a pure, testable localhost-only `ws://` telemetry client with explicit connect/disconnect controls and live mechanism-frame application, while preserving offline/no-network behavior by default.
-- **Motion Replay HUD & Trace Loader (V4.2):** Added a collapsible viewer Motion Replay panel for CSV/JSON trace loading, channel/mechanism matching, play/pause/reset, looping, playback speed, timeline scrubbing, and animation-frame replay synchronized with existing mechanism controls.
-- **CSV/JSON Motion Trace Parser & Interpolation Engine (V4.1):** Added `src/motion_trace.js`, a pure zero-DOM/zero-Three.js motion trace parser for CSV and JSON traces with normalized millisecond timelines, linear interpolation/clamping, and token-safe channel-to-mechanism mapping for the Wave 4 playback HUD and SoftHMI telemetry bridge.
 - **GitHub Pages Auto-Deploy (`.github/workflows/pages.yml`, `README.md`):** Added a GitHub Actions workflow to lint, test, build `dist/index.html`, and deploy to GitHub Pages on pushes to `main` (plus `workflow_dispatch`), and linked the live demo in `README.md`.
 - **`CustomMechanics` Motion Axes & `<PartsOffset>` (`src/smc2_parser.js`, `src/kinematics.js`, `src/viewer.js`):** Extended `parseCustomMechanicsXml()` to parse per-part `<PartsOffset>`, `MechanicsMovableDirectionModel` (`LinearAxis` / `RotationAxis`, `DirectionVector`, `RotateCenterPosition`), `MovableMotionPart*` I/O names and waypoint ranges, and `MechanicsJointItemCount`.
 - **Synchronized Multi-Target Controls (`src/kinematics.js`, `src/viewer.js`):** Extended `applyControlValue()` to support synchronized `targets[]` arrays and arbitrary `rotAxis` quaternion rotations; viewer groups `CustomMechanics` axes sharing a `StartIoName`, type, and `[min, max]` range into a single synchronized slider (e.g., dual-jaw grippers).
