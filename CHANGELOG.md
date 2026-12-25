@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
+### Fixed
+- Reset the Motion Replay playback-speed select with the replay HUD state and clear the trace file input after loading or errors so the same CSV/JSON filename can be re-selected after editing.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added

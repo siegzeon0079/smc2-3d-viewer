@@ -274,6 +274,8 @@ function resetMotionTrace() {
   state.motionSpeed = 1;
   const fileInput = document.getElementById("traceFileInput");
   if (fileInput) fileInput.value = "";
+  const speedSelect = document.getElementById("traceSpeed");
+  if (speedSelect) speedSelect.value = "1";
   const status = document.getElementById("traceStatus");
   if (status) {
     status.textContent = "No trace loaded.";
@@ -1580,6 +1582,8 @@ document.getElementById("traceFileInput").addEventListener("change", async (e) =
     resetMotionTrace();
     status.textContent = error instanceof Error ? error.message : String(error);
     status.classList.add("error");
+  } finally {
+    e.target.value = "";
   }
 });
 
