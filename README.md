@@ -31,7 +31,7 @@ npm run build    # portable single-file dist/index.html
 node scripts/batch_smoke_test.mjs <path-to-samples-dir>  # read-only batch archive check
 ```
 
-**Status:** `v0.4.0` — 58 passing Vitest tests (as of this release).
+**Status:** `v0.4.1` — 58 passing Vitest tests (as of this release).
 
 ## Notices & Disclaimers
 

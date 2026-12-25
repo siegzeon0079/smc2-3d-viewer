@@ -6,6 +6,7 @@
 - [x] **V4.2 — Motion Replay HUD:** Load CSV/JSON traces in the viewer, map trace channels to mechanisms, and drive playback controls and timeline.
 - [x] **V4.3 — Local Telemetry Bridge:** Add an opt-in localhost-only WebSocket telemetry client for live mechanism frames, with local/offline defaults preserved.
 - [x] **V4.4 — Wave 4 Release:** Synchronize clean-room docs, release `v0.4.0`, and merge the motion replay and telemetry work to `main`.
+- [x] **V4.5 — Motion Replay HUD DOM Reset Polish (`v0.4.1`):** Clear `traceFileInput.value` after loading so re-selecting an edited trace file re-triggers load, and reset `<select id="traceSpeed">` back to `"1"` in `resetMotionTrace()`.
 
 ## V1 — Standalone `.smc2` 3D Viewer MVP (Clean-Room)
 
