@@ -11,6 +11,8 @@ Clean-room, 100% client-side in-browser 3D viewer for Sysmac Studio `.smc2` (and
 
 ## Features
 
+- **Motion Replay (V4.1–V4.2):** Load local `.csv` or `.json` motion traces in the collapsible Motion Replay panel. Play/Pause, Reset, Loop, playback Speed (`0.25x`–`2x`), timeline scrubbing, and interpolated trace channels drive loaded mechanism controls in the 3D viewport.
+- **Opt-in Local Live Telemetry (V4.3):** Explicitly connect from the Motion Replay panel to a local WebSocket such as `ws://localhost:8765`. Live frames can drive mapped mechanism sliders, but the viewer never auto-connects and remains 100% offline/client-side by default; local-only validation accepts only localhost loopback endpoints.
 - **Right-handed Z-up coordinate frame (mm)** matching `W618` conventions and intrinsic **`Z-Y-Z` Euler** transforms (`Rz(yaw) * Ry(pitch) * Rz(roll)`).
 - **100% local in-browser parsing:** Decompresses `.smc2` / `.zip` archives locally via `fflate` and renders meshes with Three.js — no files leave the browser and no backend server is required.
 - **Pairwise BVH Collision Detection (V2a):** Broadphase `Box3` + lazy `three-mesh-bvh` narrowphase interference detection with non-destructive red highlighting, HUD alert pill, `Ignore Adjacent` and `Ignore Same-Model` link filtering, and rising-edge `Stop Sweep` on collision.
@@ -28,6 +30,8 @@ npm test         # vitest run
 npm run build    # portable single-file dist/index.html
 node scripts/batch_smoke_test.mjs <path-to-samples-dir>  # read-only batch archive check
 ```
+
+**Status:** `v0.4.0` — 58 passing Vitest tests (as of this release).
 
 ## Notices & Disclaimers
 

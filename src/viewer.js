@@ -17,6 +17,8 @@ import { buildObjGroupAsync } from "./obj_worker.js";
 import { buildHulobjGroup } from "./hulobj_parser.js";
 import { inspectOuterZip, parseSmc2Entries, unzipBytes } from "./smc2_parser.js";
 import { CollisionManager } from "./collision.js";
+import { mapTraceChannelsToMechanisms, parseMotionTrace, sampleTraceAt } from "./motion_trace.js";
+import { createTelemetryClient } from "./telemetry_client.js";
 
 const viewportEl = document.getElementById("viewport");
 const scene = new THREE.Scene();
@@ -178,7 +180,14 @@ const state = {
   showHulls: false,
   hullCount: 0,
   collisionDirty: false,
-  lastCollisions: []
+  lastCollisions: [],
+  motionTrace: null,
+  motionMappings: {},
+  motionCurrentMs: 0,
+  motionPlaying: false,
+  motionSpeed: 1,
+  telemetryClient: null,
+  telemetryMappings: {}
 };
 
 const collisionManager = new CollisionManager();
@@ -214,6 +223,132 @@ function clearCurrentScene() {
   state.hullCount = 0;
   state.shapeScripts = 0;
   state.selectedModelIdx = 0;
+  if (state.telemetryClient) state.telemetryClient.disconnect();
+  state.telemetryMappings = {};
+  resetMotionTrace();
+}
+
+function controlAliases(control) {
+  return [control.label, control.startIoName, control.positionIoName, control.cleanName, control.id]
+    .filter((value) => typeof value === "string" && value.trim() !== "");
+}
+
+function findControlForMechanism(mechanismName) {
+  return state.controls.find((control) => controlAliases(control).includes(mechanismName));
+}
+
+function setMotionPlayButton() {
+  const button = document.getElementById("btnTracePlay");
+  if (!button) return;
+  button.textContent = state.motionPlaying ? "Pause" : "Play";
+}
+
+function updateMotionReadout() {
+  const trace = state.motionTrace;
+  const timeline = document.getElementById("traceTimeline");
+  const readout = document.getElementById("traceTimeReadout");
+  if (!trace) {
+    if (timeline) {
+      timeline.value = "0";
+      timeline.disabled = true;
+    }
+    if (readout) readout.textContent = "0.00s / 0.00s";
+    return;
+  }
+  const currentRelativeMs = Math.max(0, Math.min(trace.durationMs, state.motionCurrentMs - trace.startMs));
+  if (timeline) {
+    timeline.disabled = false;
+    timeline.max = String(Math.max(0, trace.durationMs));
+    timeline.value = String(Math.round(currentRelativeMs));
+  }
+  if (readout) {
+    readout.textContent = `${(currentRelativeMs / 1000).toFixed(2)}s / ${(trace.durationMs / 1000).toFixed(2)}s`;
+  }
+}
+
+function resetMotionTrace() {
+  state.motionTrace = null;
+  state.motionMappings = {};
+  state.motionCurrentMs = 0;
+  state.motionPlaying = false;
+  state.motionSpeed = 1;
+  const fileInput = document.getElementById("traceFileInput");
+  if (fileInput) fileInput.value = "";
+  const status = document.getElementById("traceStatus");
+  if (status) {
+    status.textContent = "No trace loaded.";
+    status.classList.remove("error");
+  }
+  ["btnTracePlay", "btnTraceReset", "traceTimeline"].forEach((id) => {
+    const element = document.getElementById(id);
+    if (element) element.disabled = true;
+  });
+  setMotionPlayButton();
+  updateMotionReadout();
+}
+
+function applyMotionFrame(timeMs) {
+  const trace = state.motionTrace;
+  if (!trace) return;
+  state.motionCurrentMs = timeMs;
+  const values = sampleTraceAt(trace, timeMs);
+  for (const [channel, mechanismName] of Object.entries(state.motionMappings)) {
+    const control = findControlForMechanism(mechanismName);
+    if (!control || !Object.prototype.hasOwnProperty.call(values, channel)) continue;
+    const rawValue = values[channel];
+    const value = Math.max(control.min, Math.min(control.max, rawValue));
+    applyControlValue(control, value);
+    const range = document.getElementById(`rng_${control.id}`);
+    if (range) range.value = String(value);
+    const label = document.getElementById(`val_${control.id}`);
+    if (label) label.textContent = `${value.toFixed(1)} ${control.unit}`;
+  }
+  state.collisionDirty = true;
+  updateMotionReadout();
+}
+
+function seekMotionTrace(relativeMs) {
+  if (!state.motionTrace) return;
+  state.motionPlaying = false;
+  setMotionPlayButton();
+  applyMotionFrame(state.motionTrace.startMs + Math.max(0, Math.min(state.motionTrace.durationMs, relativeMs)));
+}
+
+function updateTelemetryStatus(status, detail = "") {
+  const pill = document.getElementById("telemetryStatus");
+  const button = document.getElementById("btnTelemetryConnect");
+  if (!pill || !button) return;
+  pill.dataset.state = status;
+  const labels = {
+    disconnected: "Disconnected",
+    connecting: "Connecting...",
+    connected: "Connected",
+    error: detail ? `Error: ${detail}` : "Error"
+  };
+  pill.textContent = labels[status] || status;
+  pill.className = `telemetry-status ${status === "connected" ? "connected" : status === "error" ? "error" : "disconnected"}`;
+  button.textContent = status === "connected" || status === "connecting" ? "Disconnect" : "Connect";
+}
+
+function applyLiveTelemetryFrame(frame) {
+  state.motionPlaying = false;
+  setMotionPlayButton();
+  const mechanismNames = [...new Set(state.controls.flatMap(controlAliases))];
+  const mappings = mapTraceChannelsToMechanisms(Object.keys(frame.values), mechanismNames);
+  state.telemetryMappings = Object.fromEntries(
+    Object.entries(mappings).filter(([, mechanismName]) => findControlForMechanism(mechanismName))
+  );
+  for (const [channel, mechanismName] of Object.entries(state.telemetryMappings)) {
+    const control = findControlForMechanism(mechanismName);
+    if (!control || frame.values[channel] === undefined) continue;
+    const value = Math.max(control.min, Math.min(control.max, frame.values[channel]));
+    applyControlValue(control, value);
+    const range = document.getElementById(`rng_${control.id}`);
+    if (range) range.value = String(value);
+    const label = document.getElementById(`val_${control.id}`);
+    if (label) label.textContent = `${value.toFixed(1)} ${control.unit}`;
+  }
+  state.collisionDirty = true;
 }
 
 function addPivotMarker(parentGroup, pivotVec) {
@@ -1250,8 +1385,16 @@ function refreshUI() {
             <button type="button" data-action="extend" class="btn btn-sm btn-primary">Push (${ctrl.max} mm)</button>
           </div>
         `;
-        card.querySelector('[data-action="retract"]').addEventListener("click", () => { ctrl.targetValue = 0; });
-        card.querySelector('[data-action="extend"]').addEventListener("click", () => { ctrl.targetValue = ctrl.max; });
+        card.querySelector('[data-action="retract"]').addEventListener("click", () => {
+          state.motionPlaying = false;
+          setMotionPlayButton();
+          ctrl.targetValue = 0;
+        });
+        card.querySelector('[data-action="extend"]').addEventListener("click", () => {
+          state.motionPlaying = false;
+          setMotionPlayButton();
+          ctrl.targetValue = ctrl.max;
+        });
       } else {
         const badge = ctrl.type === "rotate"
           ? `<span class="badge-rot mono">ROT</span>`
@@ -1268,6 +1411,8 @@ function refreshUI() {
         `;
         const rng = card.querySelector("input");
         rng.addEventListener("input", () => {
+          state.motionPlaying = false;
+          setMotionPlayButton();
           const v = parseFloat(rng.value) || 0;
           applyControlValue(ctrl, v);
           state.collisionDirty = true;
@@ -1402,6 +1547,83 @@ document.getElementById("fileInput").addEventListener("change", (e) => {
   const file = e.target.files && e.target.files[0];
   if (file) loadSmc2File(file);
   e.target.value = "";
+});
+
+document.getElementById("traceFileInput").addEventListener("change", async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const status = document.getElementById("traceStatus");
+  try {
+    const text = await file.text();
+    const trace = parseMotionTrace(text);
+    const mechanismNames = [...new Set(state.controls.flatMap(controlAliases))];
+    const mappings = mapTraceChannelsToMechanisms(trace.channels, mechanismNames);
+    const matchedMappings = Object.fromEntries(
+      Object.entries(mappings).filter(([, mechanismName]) => findControlForMechanism(mechanismName))
+    );
+    state.motionTrace = trace;
+    state.motionMappings = matchedMappings;
+    state.motionPlaying = false;
+    state.motionCurrentMs = trace.startMs;
+    ["btnTracePlay", "btnTraceReset", "traceTimeline"].forEach((id) => {
+      document.getElementById(id).disabled = false;
+    });
+    const timeline = document.getElementById("traceTimeline");
+    timeline.min = "0";
+    timeline.max = String(Math.max(0, trace.durationMs));
+    timeline.value = "0";
+    status.textContent = `${file.name} · ${(trace.durationMs / 1000).toFixed(2)} s · ${Object.keys(matchedMappings).length}/${trace.channels.length} channels matched`;
+    status.classList.remove("error");
+    setMotionPlayButton();
+    applyMotionFrame(trace.startMs);
+  } catch (error) {
+    resetMotionTrace();
+    status.textContent = error instanceof Error ? error.message : String(error);
+    status.classList.add("error");
+  }
+});
+
+document.getElementById("btnTracePlay").addEventListener("click", () => {
+  if (!state.motionTrace) return;
+  if (state.motionCurrentMs >= state.motionTrace.endMs && !document.getElementById("chkTraceLoop").checked) {
+    state.motionCurrentMs = state.motionTrace.startMs;
+  }
+  state.motionPlaying = !state.motionPlaying;
+  setMotionPlayButton();
+});
+
+document.getElementById("btnTraceReset").addEventListener("click", () => {
+  if (!state.motionTrace) return;
+  seekMotionTrace(0);
+  updateMotionReadout();
+});
+
+document.getElementById("chkTraceLoop").addEventListener("change", () => {});
+document.getElementById("traceSpeed").addEventListener("change", (e) => {
+  state.motionSpeed = Number(e.target.value) || 1;
+});
+document.getElementById("traceTimeline").addEventListener("input", (e) => {
+  seekMotionTrace(Number(e.target.value) || 0);
+});
+
+document.getElementById("btnTelemetryConnect").addEventListener("click", () => {
+  const status = document.getElementById("telemetryStatus");
+  if (state.telemetryClient && ["connected", "connecting"].includes(status.dataset.state)) {
+    state.telemetryClient.disconnect();
+    status.dataset.state = "disconnected";
+    updateTelemetryStatus("disconnected");
+    return;
+  }
+  const url = document.getElementById("telemetryUrl").value;
+  state.telemetryClient = createTelemetryClient({
+    url,
+    onFrame: applyLiveTelemetryFrame,
+    onStatus: (nextStatus, detail) => {
+      status.dataset.state = nextStatus;
+      updateTelemetryStatus(nextStatus, detail);
+    }
+  });
+  state.telemetryClient.connect();
 });
 
 const dropZone = document.getElementById("dropZone");
@@ -1564,6 +1786,24 @@ function animate(ts) {
       if (lbl) lbl.textContent = `${val.toFixed(1)} ${c.unit}`;
     });
     state.collisionDirty = true;
+  }
+
+  if (state.motionPlaying && state.motionTrace) {
+    const trace = state.motionTrace;
+    const nextMs = state.motionCurrentMs + dt * 1000 * state.motionSpeed;
+    if (nextMs >= trace.endMs) {
+      if (document.getElementById("chkTraceLoop").checked) {
+        const span = trace.durationMs;
+        const wrapped = span > 0 ? ((nextMs - trace.startMs) % span) : 0;
+        applyMotionFrame(trace.startMs + wrapped);
+      } else {
+        applyMotionFrame(trace.endMs);
+        state.motionPlaying = false;
+        setMotionPlayButton();
+      }
+    } else {
+      applyMotionFrame(nextMs);
+    }
   }
 
   if (state.collisionDirty) {

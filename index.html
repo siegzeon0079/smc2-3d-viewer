@@ -88,6 +88,36 @@
       </div>
 
       <div id="paneControls" class="pane">
+        <details class="motion-replay card" open>
+          <summary class="section-label">Motion Replay</summary>
+          <div class="motion-replay-body">
+            <div class="motion-load-row">
+              <label class="btn btn-sm" for="traceFileInput">Load Trace (.csv/.json)</label>
+              <input id="traceFileInput" type="file" accept=".csv,.json,text/csv,application/json" class="hidden-input" />
+            </div>
+            <div id="traceStatus" class="motion-status">No trace loaded.</div>
+            <div class="motion-actions">
+              <button id="btnTracePlay" type="button" class="btn btn-sm" disabled>Play</button>
+              <button id="btnTraceReset" type="button" class="btn btn-sm" disabled>Reset (0.00 s)</button>
+              <label class="motion-loop"><input id="chkTraceLoop" type="checkbox" /> Loop</label>
+              <select id="traceSpeed" class="select-input motion-speed" aria-label="Playback speed">
+                <option value="0.25">0.25x</option>
+                <option value="0.5">0.5x</option>
+                <option value="1" selected>1x</option>
+                <option value="2">2x</option>
+              </select>
+            </div>
+            <input id="traceTimeline" type="range" min="0" max="0" step="1" value="0" disabled />
+            <div id="traceTimeReadout" class="motion-time mono">0.00s / 0.00s</div>
+            <div class="telemetry-row">
+              <div class="telemetry-title section-label">Live Telemetry (Local WS)</div>
+              <input id="telemetryUrl" type="text" value="ws://localhost:8765" spellcheck="false" aria-label="Local telemetry WebSocket URL" />
+              <button id="btnTelemetryConnect" type="button" class="btn btn-sm">Connect</button>
+              <span id="telemetryStatus" class="telemetry-status disconnected">Disconnected</span>
+            </div>
+          </div>
+        </details>
+
         <div class="section-row">
           <span class="section-label">Kinematic Controls</span>
           <div style="display:flex;gap:6px;">

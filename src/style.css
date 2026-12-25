@@ -313,6 +313,107 @@ body {
   gap: 6px;
 }
 
+.motion-replay {
+  display: block;
+  padding: 8px 10px;
+}
+
+.motion-replay summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.motion-replay-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.motion-load-row,
+.motion-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.motion-status {
+  color: #94a3b8;
+  font-size: 11px;
+  min-height: 14px;
+  overflow-wrap: anywhere;
+}
+
+.motion-status.error {
+  color: #fca5a5;
+}
+
+.motion-loop {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.motion-speed {
+  height: 25px;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+
+.motion-time {
+  color: #7dd3fc;
+  font-size: 11px;
+  text-align: right;
+}
+
+.telemetry-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  border-top: 1px solid #1e293b;
+  padding-top: 8px;
+}
+
+.telemetry-title {
+  grid-column: 1 / -1;
+}
+
+.telemetry-row input[type="text"] {
+  min-width: 0;
+  height: 27px;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  background: #0f172a;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+
+.telemetry-status {
+  grid-column: 1 / -1;
+  justify-self: start;
+  border: 1px solid #475569;
+  border-radius: 999px;
+  padding: 2px 7px;
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+.telemetry-status.connected {
+  color: #6ee7b7;
+  border-color: #047857;
+}
+
+.telemetry-status.error {
+  color: #fca5a5;
+  border-color: #991b1b;
+}
+
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
