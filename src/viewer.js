@@ -19,6 +19,7 @@ import { inspectOuterZip, parseSmc2Entries, unzipBytes } from "./smc2_parser.js"
 import { CollisionManager } from "./collision.js";
 import { mapTraceChannelsToMechanisms, parseMotionTrace, sampleTraceAt } from "./motion_trace.js";
 import { createTelemetryClient } from "./telemetry_client.js";
+import { attachEmbedBridge } from "./embed_bridge.js";
 
 const viewportEl = document.getElementById("viewport");
 const scene = new THREE.Scene();
@@ -1820,3 +1821,65 @@ function animate(ts) {
 resizeRenderer();
 loadSyntheticDemo();
 requestAnimationFrame(animate);
+
+function normalizedAxisName(name) {
+  return String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function axisNameMatches(candidate, axisName) {
+  const candidateText = String(candidate || "");
+  const expected = String(axisName || "");
+  return (
+    candidateText.toLowerCase() === expected.toLowerCase() ||
+    normalizedAxisName(candidateText) === normalizedAxisName(expected)
+  );
+}
+
+function focusEmbeddedAxis(axisName) {
+  for (const control of state.controls) {
+    if (controlAliases(control).some((candidate) => axisNameMatches(candidate, axisName))) {
+      if (control.target) fitCameraToObject(control.target);
+      return true;
+    }
+  }
+
+  for (let modelIndex = 0; modelIndex < state.models.length; modelIndex++) {
+    const model = state.models[modelIndex];
+    for (const part of model.parts || []) {
+      if (axisNameMatches(part.name, axisName) && part.obj) {
+        fitCameraToObject(part.obj);
+        state.selectedModelIdx = modelIndex;
+        return true;
+      }
+    }
+    if (axisNameMatches(model.name, axisName) && model.rootGroup) {
+      fitCameraToObject(model.rootGroup);
+      state.selectedModelIdx = modelIndex;
+      return true;
+    }
+  }
+
+  return false;
+}
+
+attachEmbedBridge({
+  targetWindow: window,
+  onLoadBuffer: async (buffer, filename) => {
+    const bytes = buffer instanceof Uint8Array ? buffer.slice() : new Uint8Array(buffer);
+    let embeddedFile;
+    if (typeof File !== "undefined") {
+      embeddedFile = new File([bytes], filename, { type: "application/octet-stream" });
+    } else {
+      const copiedBytes = bytes.slice();
+      embeddedFile = {
+        name: filename,
+        arrayBuffer: async () => copiedBytes.buffer.slice(
+          copiedBytes.byteOffset,
+          copiedBytes.byteOffset + copiedBytes.byteLength
+        )
+      };
+    }
+    await loadSmc2File(embeddedFile);
+  },
+  onFocusAxis: (axisName) => focusEmbeddedAxis(axisName)
+});
