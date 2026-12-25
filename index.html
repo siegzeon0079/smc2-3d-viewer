@@ -109,6 +109,12 @@
             </div>
             <input id="traceTimeline" type="range" min="0" max="0" step="1" value="0" disabled />
             <div id="traceTimeReadout" class="motion-time mono">0.00s / 0.00s</div>
+            <div class="telemetry-row">
+              <div class="telemetry-title section-label">Live Telemetry (Local WS)</div>
+              <input id="telemetryUrl" type="text" value="ws://localhost:8765" spellcheck="false" aria-label="Local telemetry WebSocket URL" />
+              <button id="btnTelemetryConnect" type="button" class="btn btn-sm">Connect</button>
+              <span id="telemetryStatus" class="telemetry-status disconnected">Disconnected</span>
+            </div>
           </div>
         </details>
 

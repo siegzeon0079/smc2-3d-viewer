@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Opt-In Local WebSocket Telemetry (V4.3):** Added a pure, testable localhost-only `ws://` telemetry client with explicit connect/disconnect controls and live mechanism-frame application, while preserving offline/no-network behavior by default.
 - **Motion Replay HUD & Trace Loader (V4.2):** Added a collapsible viewer Motion Replay panel for CSV/JSON trace loading, channel/mechanism matching, play/pause/reset, looping, playback speed, timeline scrubbing, and animation-frame replay synchronized with existing mechanism controls.
 - **CSV/JSON Motion Trace Parser & Interpolation Engine (V4.1):** Added `src/motion_trace.js`, a pure zero-DOM/zero-Three.js motion trace parser for CSV and JSON traces with normalized millisecond timelines, linear interpolation/clamping, and token-safe channel-to-mechanism mapping for the Wave 4 playback HUD and SoftHMI telemetry bridge.
 - **GitHub Pages Auto-Deploy (`.github/workflows/pages.yml`, `README.md`):** Added a GitHub Actions workflow to lint, test, build `dist/index.html`, and deploy to GitHub Pages on pushes to `main` (plus `workflow_dispatch`), and linked the live demo in `README.md`.

@@ -18,6 +18,7 @@ import { buildHulobjGroup } from "./hulobj_parser.js";
 import { inspectOuterZip, parseSmc2Entries, unzipBytes } from "./smc2_parser.js";
 import { CollisionManager } from "./collision.js";
 import { mapTraceChannelsToMechanisms, parseMotionTrace, sampleTraceAt } from "./motion_trace.js";
+import { createTelemetryClient } from "./telemetry_client.js";
 
 const viewportEl = document.getElementById("viewport");
 const scene = new THREE.Scene();
@@ -184,7 +185,9 @@ const state = {
   motionMappings: {},
   motionCurrentMs: 0,
   motionPlaying: false,
-  motionSpeed: 1
+  motionSpeed: 1,
+  telemetryClient: null,
+  telemetryMappings: {}
 };
 
 const collisionManager = new CollisionManager();
@@ -220,6 +223,8 @@ function clearCurrentScene() {
   state.hullCount = 0;
   state.shapeScripts = 0;
   state.selectedModelIdx = 0;
+  if (state.telemetryClient) state.telemetryClient.disconnect();
+  state.telemetryMappings = {};
   resetMotionTrace();
 }
 
@@ -307,6 +312,43 @@ function seekMotionTrace(relativeMs) {
   state.motionPlaying = false;
   setMotionPlayButton();
   applyMotionFrame(state.motionTrace.startMs + Math.max(0, Math.min(state.motionTrace.durationMs, relativeMs)));
+}
+
+function updateTelemetryStatus(status, detail = "") {
+  const pill = document.getElementById("telemetryStatus");
+  const button = document.getElementById("btnTelemetryConnect");
+  if (!pill || !button) return;
+  pill.dataset.state = status;
+  const labels = {
+    disconnected: "Disconnected",
+    connecting: "Connecting...",
+    connected: "Connected",
+    error: detail ? `Error: ${detail}` : "Error"
+  };
+  pill.textContent = labels[status] || status;
+  pill.className = `telemetry-status ${status === "connected" ? "connected" : status === "error" ? "error" : "disconnected"}`;
+  button.textContent = status === "connected" || status === "connecting" ? "Disconnect" : "Connect";
+}
+
+function applyLiveTelemetryFrame(frame) {
+  state.motionPlaying = false;
+  setMotionPlayButton();
+  const mechanismNames = [...new Set(state.controls.flatMap(controlAliases))];
+  const mappings = mapTraceChannelsToMechanisms(Object.keys(frame.values), mechanismNames);
+  state.telemetryMappings = Object.fromEntries(
+    Object.entries(mappings).filter(([, mechanismName]) => findControlForMechanism(mechanismName))
+  );
+  for (const [channel, mechanismName] of Object.entries(state.telemetryMappings)) {
+    const control = findControlForMechanism(mechanismName);
+    if (!control || frame.values[channel] === undefined) continue;
+    const value = Math.max(control.min, Math.min(control.max, frame.values[channel]));
+    applyControlValue(control, value);
+    const range = document.getElementById(`rng_${control.id}`);
+    if (range) range.value = String(value);
+    const label = document.getElementById(`val_${control.id}`);
+    if (label) label.textContent = `${value.toFixed(1)} ${control.unit}`;
+  }
+  state.collisionDirty = true;
 }
 
 function addPivotMarker(parentGroup, pivotVec) {
@@ -1562,6 +1604,26 @@ document.getElementById("traceSpeed").addEventListener("change", (e) => {
 });
 document.getElementById("traceTimeline").addEventListener("input", (e) => {
   seekMotionTrace(Number(e.target.value) || 0);
+});
+
+document.getElementById("btnTelemetryConnect").addEventListener("click", () => {
+  const status = document.getElementById("telemetryStatus");
+  if (state.telemetryClient && ["connected", "connecting"].includes(status.dataset.state)) {
+    state.telemetryClient.disconnect();
+    status.dataset.state = "disconnected";
+    updateTelemetryStatus("disconnected");
+    return;
+  }
+  const url = document.getElementById("telemetryUrl").value;
+  state.telemetryClient = createTelemetryClient({
+    url,
+    onFrame: applyLiveTelemetryFrame,
+    onStatus: (nextStatus, detail) => {
+      status.dataset.state = nextStatus;
+      updateTelemetryStatus(nextStatus, detail);
+    }
+  });
+  state.telemetryClient.connect();
 });
 
 const dropZone = document.getElementById("dropZone");
