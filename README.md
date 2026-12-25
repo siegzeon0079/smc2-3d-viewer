@@ -20,6 +20,25 @@ Clean-room, 100% client-side in-browser 3D viewer for Sysmac Studio `.smc2` (and
 - **`CustomMechanics` Motion, 4-Bar Hinge Linkages & Synchronized Grippers (V2c / V3a):** Applies per-part `<PartsOffset>` transforms, builds linear and rotary (`RotateCenterPosition` `ZAxis = XAxis × YAxis` around `partBBoxCenter + Offset`) controls from `MechanicsMovableDirectionModel` / `MovableMotionPart*`, solves closed-loop planar 4-bar `Hinge` linkages (`MechanicsJointItem`) with rest-pose branch locking, and groups shared `StartIoName` jaws into synchronized multi-target sliders.
 - **Portable single-file build:** Bundles into a standalone `dist/index.html` via `vite-plugin-singlefile`.
 
+## Iframe / `open-smc2` Embed Bridge
+
+The viewer can be embedded in an iframe and controlled through `postMessage`. It emits `smc2ViewerReady` to its parent when embedded, accepts `loadSmc2Buffer` with an `ArrayBuffer` or `Uint8Array` plus optional `filename`, and accepts `focusAxis` with an axis name. Replies are `smc2Loaded` and `axisFocused`, respectively.
+
+Messages are accepted only from `https://siegzeon0079.github.io`, loopback HTTP origins (`http://localhost:*` and `http://127.0.0.1:*`), or origin `"null"` (for local offline `file://` dossiers). Other origins are rejected.
+
+```js
+viewerFrame.contentWindow.postMessage({
+  type: "loadSmc2Buffer",
+  buffer: smc2ArrayBuffer,
+  filename: "embedded.smc2"
+}, "https://siegzeon0079.github.io");
+
+viewerFrame.contentWindow.postMessage(
+  { type: "focusAxis", axisName: "AxisA" },
+  "https://siegzeon0079.github.io"
+);
+```
+
 ## Commands
 
 ```bash
@@ -31,7 +50,7 @@ npm run build    # portable single-file dist/index.html
 node scripts/batch_smoke_test.mjs <path-to-samples-dir>  # read-only batch archive check
 ```
 
-**Status:** `v0.4.1` — 58 passing Vitest tests (as of this release).
+**Status:** `v0.4.2` — embed bridge and 65 passing Vitest tests (as of this release).
 
 ## Notices & Disclaimers
 

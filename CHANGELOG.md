@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-25
+
+### Added
+- **Iframe / `open-smc2` Embed Bridge (V4.6):** Added origin-validated `postMessage` support in `src/embed_bridge.js` for `smc2ViewerReady`, `loadSmc2Buffer`, and `focusAxis`, plus integration in `src/viewer.js` for buffer loading and axis/mesh camera focus.
+- **Embed Bridge Tests:** Added 7 Vitest tests covering origin allowlisting, embedded ready emission, `ArrayBuffer`/`Uint8Array` loading, axis focus replies, untrusted-origin rejection, and listener cleanup.
+
 ## [0.4.1] - 2026-12-24
 
 ### Fixed
