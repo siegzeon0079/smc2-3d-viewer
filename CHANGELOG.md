@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Documentation
+- **ISA-101.01 `design_guidelines.md` & Bilingual Parity:** Synced `docs/design_guidelines.md` across all 17 post-`v0.4.2` updates (Compact layout + 3-way parity, typography/toggle/KPI specs, Block Explorer, Viewer Pane Header Bar, Text Code Visualizer, SFC 1:1 scale & `Copy PNG`, Section 3e Data Tables & badges, Section 3f export panels, Section 3g Hardware Inventory, and `v0.10.0` outer shell dropdowns), added `README.es.md`, and documented the SemVer 2.0.0 versioning policy.
+
 ## [0.4.2] - 2026-12-25
 
 ### Added
