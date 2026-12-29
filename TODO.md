@@ -1,5 +1,9 @@
 # `smc2-3d-viewer` TODO
 
+## V5 — Offline Kinematic Simulation
+
+- [x] **V5.1 — Offline Kinematic Simulate Mode (`src/kinematic_simulator.js`, `src/sim_hud_controller.js`):** Add discrete-time kinematic axis simulator (`afa32a1`) and wire offline Simulate mode into the Motion HUD with per-axis target/jog/home controls, `STOP ALL` / `Escape` hotkey, Auto Demo Cycle, and BVH collision-halt interlock (`840c7c5`).
+
 ## V4 — Motion Replay & Telemetry
 
 - [x] **V4.1 — CSV/JSON Motion Trace Parser & Interpolation Engine (`src/motion_trace.js`):** Add zero-DOM, zero-Three.js CSV/JSON motion trace normalization, linear time interpolation, channel/mechanism mapping, and synthetic Vitest coverage for the Wave 4 playback HUD and SoftHMI telemetry bridge.
