@@ -21,6 +21,7 @@ import { mapTraceChannelsToMechanisms, parseMotionTrace, sampleTraceAt } from ".
 import { createTelemetryClient } from "./telemetry_client.js";
 import { attachEmbedBridge } from "./embed_bridge.js";
 import { createSimHudController } from "./sim_hud_controller.js";
+import { SimTraceRecorder } from "./sim_trace_recorder.js";
 
 const viewportEl = document.getElementById("viewport");
 const scene = new THREE.Scene();
@@ -193,6 +194,11 @@ const state = {
 };
 
 const collisionManager = new CollisionManager();
+const simRecorder = new SimTraceRecorder({
+  minSampleIntervalSec: 0.02,
+  maxFrames: 10000
+});
+let simRecordTimeSec = 0;
 let activeJogAxisId = null;
 let embedBridge = null;
 let applyingExternalSimFrame = false;
@@ -283,9 +289,57 @@ function applySimSnapshotToScene(snapshot) {
   if (moved) state.collisionDirty = true;
 }
 
+function updateSimRecordUI() {
+  const btn = document.getElementById("btnSimRecord");
+  const badge = document.getElementById("simRecBadge");
+  const csvBtn = document.getElementById("btnSimExportCsv");
+  const jsonBtn = document.getElementById("btnSimExportJson");
+  const count = simRecorder.frameCount;
+  const duration = simRecorder.durationSec;
+  const recording = simRecorder.isRecording;
+  if (btn) {
+    btn.textContent = recording ? "Stop Rec" : "Record";
+    btn.classList.toggle("recording", recording);
+  }
+  if (badge) {
+    const status = recording ? "REC" : "IDLE";
+    const frameLabel = count === 1 ? "frame" : "frames";
+    badge.textContent = `${status} · ${count} ${frameLabel} · ${duration.toFixed(1)}s`;
+    badge.classList.toggle("recording", recording);
+  }
+  const empty = count === 0;
+  if (csvBtn) csvBtn.disabled = empty;
+  if (jsonBtn) jsonBtn.disabled = empty;
+}
+
+function stopSimRecording({ captureFinal = true } = {}) {
+  if (!simRecorder.isRecording) return;
+  if (captureFinal) {
+    simRecorder.recordFrame(simRecordTimeSec, simHud.getState().axes, { force: true });
+  }
+  simRecorder.stop();
+  updateSimRecordUI();
+}
+
+function downloadSimTraceFile(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 const simHud = createSimHudController({
   initialMode: "replay",
   onModeChange: (nextMode, prevMode) => {
+    if (prevMode === "simulate" && nextMode !== "simulate" && simRecorder.isRecording) {
+      stopSimRecording();
+    }
     releaseActiveJog();
     if (state.sweepActive) {
       state.sweepActive = false;
@@ -313,6 +367,10 @@ const simHud = createSimHudController({
   },
   onCollisionHalt: (_hits, summary) => {
     releaseActiveJog();
+    if (simRecorder.isRecording) {
+      simRecorder.recordFrame(simRecordTimeSec, simHud.getState().axes, { force: true });
+      updateSimRecordUI();
+    }
     updateSimCollisionUI();
     showToast(`Simulate halted on BVH collision: ${summary}`, "warn");
   }
@@ -432,6 +490,9 @@ function clearCurrentScene() {
   if (state.telemetryClient) state.telemetryClient.disconnect();
   state.telemetryMappings = {};
   releaseActiveJog();
+  simRecorder.clear();
+  simRecordTimeSec = 0;
+  updateSimRecordUI();
   simHud.loadControls([]);
   renderSimAxesUI();
   resetMotionTrace();
@@ -1904,6 +1965,29 @@ document.getElementById("btnModeSimulate").addEventListener("click", () => simHu
 document.getElementById("btnModeReplay").addEventListener("click", () => simHud.setMode("replay"));
 document.getElementById("btnModeLive").addEventListener("click", () => simHud.setMode("live"));
 
+document.getElementById("btnSimRecord").addEventListener("click", () => {
+  if (simRecorder.isRecording) {
+    stopSimRecording();
+    return;
+  }
+  if (simHud.getMode() !== "simulate") simHud.setMode("simulate");
+  simRecorder.clear();
+  simRecordTimeSec = 0;
+  simRecorder.start();
+  simRecorder.recordFrame(0, simHud.getState().axes, { force: true });
+  updateSimRecordUI();
+});
+
+document.getElementById("btnSimExportCsv").addEventListener("click", () => {
+  if (simRecorder.frameCount === 0) return;
+  downloadSimTraceFile("smc2_sim_trace.csv", simRecorder.toCsv(), "text/csv;charset=utf-8");
+});
+
+document.getElementById("btnSimExportJson").addEventListener("click", () => {
+  if (simRecorder.frameCount === 0) return;
+  downloadSimTraceFile("smc2_sim_trace.json", simRecorder.toJson(), "application/json;charset=utf-8");
+});
+
 document.getElementById("btnSimStopAll").addEventListener("click", () => {
   releaseActiveJog();
   simHud.stopAll();
@@ -2073,7 +2157,15 @@ function animate(ts) {
   lastTs = ts;
 
   if (simHud.getMode() === "simulate") {
-    simHud.step(dt);
+    const simSnapshot = simHud.step(dt);
+    if (simRecorder.isRecording && simSnapshot) {
+      simRecordTimeSec += dt;
+      const recorded = simRecorder.recordFrame(simRecordTimeSec, simSnapshot);
+      if (recorded || !simRecorder.isRecording) updateSimRecordUI();
+      if (!simRecorder.isRecording) {
+        showToast(`Simulation recording stopped at ${simRecorder.maxFrames} frame cap`, "warn");
+      }
+    }
   } else {
     for (const c of state.controls) {
       if (c.type === "bool_stroke" && typeof c.targetValue === "number") {
