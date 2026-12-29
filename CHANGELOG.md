@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Bi-Directional `postMessage` Simulation Bridge (V5.2):** Extended `src/embed_bridge.js`, `src/sim_hud_controller.js`, and `src/viewer.js` with origin-validated `sim_frame` input (finite numeric sanitization, prototype-key blocking, axis `[min, max]` clamping, and automatic driver handoff from Replay/Demo/Simulate/Live WS) and `sim_feedback` output carrying BVH collision hits plus tolerance-based `atMinLimit`/`atMaxLimit`/`atHome` flags.
 - **Offline Kinematic Simulate Mode (V5.1):** Added a built-in offline **Simulate** mode in the Motion HUD powered by `src/kinematic_simulator.js` and `src/sim_hud_controller.js`, featuring discrete-time braking ramps, per-axis target/jog/home controls, `STOP ALL` / `Escape` hotkey, Auto Demo Cycle, and a BVH collision-halt interlock with Clear Collision / Reset.
 
 ### Documentation

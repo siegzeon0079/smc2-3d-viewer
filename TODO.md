@@ -3,6 +3,7 @@
 ## V5 — Offline Kinematic Simulation
 
 - [x] **V5.1 — Offline Kinematic Simulate Mode (`src/kinematic_simulator.js`, `src/sim_hud_controller.js`):** Add discrete-time kinematic axis simulator (`afa32a1`) and wire offline Simulate mode into the Motion HUD with per-axis target/jog/home controls, `STOP ALL` / `Escape` hotkey, Auto Demo Cycle, and BVH collision-halt interlock (`840c7c5`).
+- [x] **V5.2 — Bi-Directional `postMessage` Simulation Bridge (`src/embed_bridge.js`, `src/sim_hud_controller.js`, `src/viewer.js`):** Add origin-validated `sim_frame` / `sim_feedback` support with defensive sanitization, limit clamping, driver handoff, and BVH collision + limit/home feedback (`e239ce5`).
 
 ## V4 — Motion Replay & Telemetry
 
