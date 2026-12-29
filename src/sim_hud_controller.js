@@ -2,8 +2,18 @@ import { MultiAxisKinematicSimulator, createDemoCycle } from "./kinematic_simula
 
 export const SIM_MODES = Object.freeze(["simulate", "replay", "live"]);
 
+const BLOCKED_AXIS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
+}
+
+function cancelAxisMotion(axis) {
+  axis.vel = 0;
+  axis.target = axis.pos;
+  axis.busy = false;
+  axis.mode = "idle";
+  axis.jogDirection = 0;
 }
 
 /**
@@ -156,11 +166,62 @@ export function createSimHudController({
       const clamped = clamp(numeric, axis.minPos, axis.maxPos);
       axis.pos = clamped;
       axis.target = clamped;
-      axis.vel = 0;
-      axis.busy = false;
-      axis.mode = "idle";
-      axis.jogDirection = 0;
+      cancelAxisMotion(axis);
       return true;
+    },
+
+    applyExternalFrame(axes, { stop = false } = {}) {
+      demoActive = false;
+      if (!sim) return { applied: {}, axes: {} };
+
+      for (const id of sim.getAxisIds()) {
+        cancelAxisMotion(sim.getAxis(id));
+      }
+
+      const applied = {};
+      if (axes && typeof axes === "object" && !Array.isArray(axes)) {
+        for (const id of Object.keys(axes)) {
+          if (BLOCKED_AXIS_KEYS.has(id)) continue;
+          if (!sim.axes.has(id)) continue;
+          let raw;
+          try {
+            raw = axes[id];
+          } catch {
+            continue;
+          }
+          if (typeof raw !== "number" || !Number.isFinite(raw)) continue;
+          const axis = sim.getAxis(id);
+          const clamped = clamp(raw, axis.minPos, axis.maxPos);
+          axis.pos = clamped;
+          axis.target = clamped;
+          cancelAxisMotion(axis);
+          applied[id] = clamped;
+        }
+      }
+
+      if (stop) {
+        for (const id of sim.getAxisIds()) {
+          cancelAxisMotion(sim.getAxis(id));
+        }
+      }
+
+      const snapshot = emitSnapshot();
+      return { applied, axes: snapshot };
+    },
+
+    getFeedbackAxes() {
+      const result = {};
+      if (!sim) return result;
+      for (const cfg of axisConfigs) {
+        const axis = sim.getAxis(cfg.id);
+        result[cfg.id] = {
+          pos: axis.pos,
+          minPos: cfg.minPos,
+          maxPos: cfg.maxPos,
+          homePos: cfg.homePos
+        };
+      }
+      return result;
     },
 
     moveAbsolute(id, targetPos) {

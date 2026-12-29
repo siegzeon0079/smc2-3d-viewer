@@ -194,6 +194,8 @@ const state = {
 
 const collisionManager = new CollisionManager();
 let activeJogAxisId = null;
+let embedBridge = null;
+let applyingExternalSimFrame = false;
 
 function releaseActiveJog() {
   if (!activeJogAxisId) return;
@@ -790,12 +792,58 @@ function rebuildCollisionBodies() {
   state.collisionDirty = true;
 }
 
+function publishSimFeedback({ collisions = state.lastCollisions, collided } = {}) {
+  if (!embedBridge || applyingExternalSimFrame) return false;
+  const hits = Array.isArray(collisions) ? collisions : [];
+  return embedBridge.emitSimFeedback({
+    axes: simHud.getFeedbackAxes(),
+    collisions: hits,
+    collided: collided === undefined ? hits.length > 0 : Boolean(collided)
+  });
+}
+
+function yieldLocalDriversForSimFrame() {
+  releaseActiveJog();
+  if (state.motionPlaying) {
+    state.motionPlaying = false;
+    setMotionPlayButton();
+  }
+  if (state.sweepActive) {
+    state.sweepActive = false;
+    const sweepBtn = document.getElementById("btnDemoSweep");
+    if (sweepBtn) sweepBtn.textContent = "Play Sweep";
+  }
+  if (state.telemetryClient) {
+    state.telemetryClient.disconnect();
+    state.telemetryClient = null;
+    updateTelemetryStatus("disconnected");
+  }
+}
+
+function applyEmbeddedSimFrame(frame) {
+  yieldLocalDriversForSimFrame();
+  applyingExternalSimFrame = true;
+  try {
+    simHud.applyExternalFrame(frame.axes, { stop: Boolean(frame.stop) });
+    state.collisionDirty = true;
+    const hits = runCollisionCheck();
+    return {
+      axes: simHud.getFeedbackAxes(),
+      collisions: hits,
+      collided: hits.length > 0
+    };
+  } finally {
+    applyingExternalSimFrame = false;
+  }
+}
+
 function runCollisionCheck() {
   state.collisionDirty = false;
   if (!state.collisionEnabled) {
     collisionManager.clearHighlights();
     state.lastCollisions = [];
     renderCollisionUI([]);
+    publishSimFeedback({ collisions: [], collided: false });
     return [];
   }
 
@@ -822,6 +870,7 @@ function runCollisionCheck() {
   ) {
     simHud.handleCollisionHits(hits);
   }
+  publishSimFeedback({ collisions: hits, collided: hits.length > 0 });
   return hits;
 }
 
@@ -2135,7 +2184,7 @@ function focusEmbeddedAxis(axisName) {
   return false;
 }
 
-attachEmbedBridge({
+embedBridge = attachEmbedBridge({
   targetWindow: window,
   onLoadBuffer: async (buffer, filename) => {
     const bytes = buffer instanceof Uint8Array ? buffer.slice() : new Uint8Array(buffer);
@@ -2154,5 +2203,6 @@ attachEmbedBridge({
     }
     await loadSmc2File(embeddedFile);
   },
-  onFocusAxis: (axisName) => focusEmbeddedAxis(axisName)
+  onFocusAxis: (axisName) => focusEmbeddedAxis(axisName),
+  onSimFrame: (frame) => applyEmbeddedSimFrame(frame)
 });
