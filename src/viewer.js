@@ -20,6 +20,7 @@ import { CollisionManager } from "./collision.js";
 import { mapTraceChannelsToMechanisms, parseMotionTrace, sampleTraceAt } from "./motion_trace.js";
 import { createTelemetryClient } from "./telemetry_client.js";
 import { attachEmbedBridge } from "./embed_bridge.js";
+import { createSimHudController } from "./sim_hud_controller.js";
 
 const viewportEl = document.getElementById("viewport");
 const scene = new THREE.Scene();
@@ -192,6 +193,208 @@ const state = {
 };
 
 const collisionManager = new CollisionManager();
+let activeJogAxisId = null;
+
+function releaseActiveJog() {
+  if (!activeJogAxisId) return;
+  const id = activeJogAxisId;
+  activeJogAxisId = null;
+  simHud.jog(id, 0);
+}
+
+function updateMotionModeUI() {
+  const mode = simHud.getMode();
+  const modeMap = [
+    { id: "btnModeSimulate", pane: "modePaneSimulate", key: "simulate" },
+    { id: "btnModeReplay", pane: "modePaneReplay", key: "replay" },
+    { id: "btnModeLive", pane: "modePaneLive", key: "live" }
+  ];
+  for (const entry of modeMap) {
+    const active = entry.key === mode;
+    const btn = document.getElementById(entry.id);
+    const pane = document.getElementById(entry.pane);
+    if (btn) {
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+    }
+    if (pane) pane.classList.toggle("hidden", !active);
+  }
+}
+
+function updateSimCollisionUI() {
+  const banner = document.getElementById("simCollisionBanner");
+  const text = document.getElementById("simCollisionText");
+  const demoBtn = document.getElementById("btnSimDemoCycle");
+  const simState = simHud.getState();
+  if (banner) banner.classList.toggle("hidden", !simState.collided);
+  if (text && simState.collided) {
+    text.textContent = simState.collisionSummary
+      ? `COLLIDED: ${simState.collisionSummary}`
+      : "Collision detected — motion halted";
+  }
+  if (demoBtn) {
+    demoBtn.textContent = simState.demoActive ? "Pause Demo" : "Demo Cycle";
+  }
+}
+
+function applySimSnapshotToScene(snapshot) {
+  let moved = false;
+  for (const [id, axisSnap] of Object.entries(snapshot)) {
+    const ctrl = state.controls.find((c) => c.id === id);
+    if (!ctrl) continue;
+    const prevValue = ctrl.value;
+    if (Math.abs(axisSnap.pos - prevValue) > 1e-6 || axisSnap.busy) {
+      applyControlValue(ctrl, axisSnap.pos);
+      if (ctrl.type === "bool_stroke") ctrl.targetValue = axisSnap.pos;
+      moved = true;
+    }
+    const rng = document.getElementById(`rng_${ctrl.id}`);
+    if (rng) rng.value = String(axisSnap.pos);
+    const lbl = document.getElementById(`val_${ctrl.id}`);
+    if (lbl) lbl.textContent = `${axisSnap.pos.toFixed(1)} ${ctrl.unit}`;
+
+    const simPos = document.getElementById(`sim_pos_${ctrl.id}`);
+    if (simPos) simPos.textContent = `${axisSnap.pos.toFixed(1)} ${ctrl.unit}`;
+    const simStateEl = document.getElementById(`sim_state_${ctrl.id}`);
+    const simCard = document.getElementById(`sim_card_${ctrl.id}`);
+    if (simStateEl) {
+      let label = "IDLE";
+      let cls = "sim-axis-state mono";
+      if (axisSnap.collided) {
+        label = "HALT";
+        cls += " collided";
+      } else if (axisSnap.busy) {
+        label = "RUN";
+        cls += " moving";
+      } else if (axisSnap.atMaxLimit) {
+        label = "MAX";
+        cls += " limit";
+      } else if (axisSnap.atMinLimit) {
+        label = "MIN";
+        cls += " limit";
+      }
+      simStateEl.textContent = label;
+      simStateEl.className = cls;
+    }
+    if (simCard) simCard.classList.toggle("collided", Boolean(axisSnap.collided));
+  }
+  if (moved) state.collisionDirty = true;
+}
+
+const simHud = createSimHudController({
+  initialMode: "replay",
+  onModeChange: (nextMode, prevMode) => {
+    releaseActiveJog();
+    if (state.sweepActive) {
+      state.sweepActive = false;
+      const sweepBtn = document.getElementById("btnDemoSweep");
+      if (sweepBtn) sweepBtn.textContent = "Play Sweep";
+    }
+    if (prevMode === "replay" || nextMode !== "replay") {
+      state.motionPlaying = false;
+      setMotionPlayButton();
+    }
+    if (prevMode === "live" && nextMode !== "live" && state.telemetryClient) {
+      state.telemetryClient.disconnect();
+      updateTelemetryStatus("disconnected");
+    }
+    if (nextMode === "simulate") {
+      for (const ctrl of state.controls) {
+        simHud.syncControlValue(ctrl.id, ctrl.value);
+      }
+    }
+    updateMotionModeUI();
+    updateSimCollisionUI();
+  },
+  onApplySnapshot: (snapshot) => {
+    applySimSnapshotToScene(snapshot);
+  },
+  onCollisionHalt: (_hits, summary) => {
+    releaseActiveJog();
+    updateSimCollisionUI();
+    showToast(`Simulate halted on BVH collision: ${summary}`, "warn");
+  }
+});
+
+function renderSimAxesUI() {
+  const listEl = document.getElementById("simAxesList");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  const configs = simHud.getAxisConfigs();
+  if (configs.length === 0) {
+    listEl.innerHTML = `<div class="motion-status">No movable kinematic axes discovered.</div>`;
+    return;
+  }
+
+  for (const cfg of configs) {
+    const card = document.createElement("div");
+    card.className = "sim-axis-card";
+    card.id = `sim_card_${cfg.id}`;
+    const step = cfg.type === "rotate" ? "1" : "0.5";
+    const midVal = Math.max(cfg.minPos, Math.min(cfg.maxPos, cfg.initialPos));
+    card.innerHTML = `
+      <div class="sim-axis-head">
+        <span class="truncate" title="${cfg.label}">${cfg.label}</span>
+        <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+          <span id="sim_state_${cfg.id}" class="sim-axis-state mono">IDLE</span>
+          <span id="sim_pos_${cfg.id}" class="sim-axis-pos mono">${cfg.initialPos.toFixed(1)} ${cfg.unit}</span>
+        </div>
+      </div>
+      <div class="sim-target-row">
+        <input id="sim_tgt_${cfg.id}" type="range" min="${cfg.minPos}" max="${cfg.maxPos}" step="${step}" value="${midVal}" aria-label="${cfg.label} target" />
+        <button type="button" data-sim-action="move" class="btn btn-sm">Move</button>
+      </div>
+      <div class="sim-jog-row">
+        <button type="button" data-sim-jog="-1" class="btn btn-sm sim-jog-btn">Jog −</button>
+        <button type="button" data-sim-jog="1" class="btn btn-sm sim-jog-btn">Jog +</button>
+        <button type="button" data-sim-action="home" class="btn btn-sm">Home</button>
+      </div>
+    `;
+
+    const tgtInput = card.querySelector(`#sim_tgt_${cfg.id}`);
+    card.querySelector('[data-sim-action="move"]').addEventListener("click", () => {
+      const target = parseFloat(tgtInput.value);
+      if (Number.isFinite(target)) {
+        simHud.moveAbsolute(cfg.id, target);
+        updateSimCollisionUI();
+      }
+    });
+    card.querySelector('[data-sim-action="home"]').addEventListener("click", () => {
+      simHud.home(cfg.id);
+      updateSimCollisionUI();
+    });
+
+    card.querySelectorAll("[data-sim-jog]").forEach((btn) => {
+      const dir = parseInt(btn.dataset.simJog, 10);
+      const startJog = (e) => {
+        e.preventDefault();
+        if (activeJogAxisId && activeJogAxisId !== cfg.id) releaseActiveJog();
+        activeJogAxisId = cfg.id;
+        simHud.jog(cfg.id, dir);
+        updateSimCollisionUI();
+        try {
+          btn.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore pointer capture errors
+        }
+      };
+      const stopJog = () => {
+        if (activeJogAxisId === cfg.id) {
+          releaseActiveJog();
+        } else {
+          simHud.jog(cfg.id, 0);
+        }
+      };
+      btn.addEventListener("pointerdown", startJog);
+      btn.addEventListener("pointerup", stopJog);
+      btn.addEventListener("pointercancel", stopJog);
+      btn.addEventListener("lostpointercapture", stopJog);
+    });
+
+    listEl.appendChild(card);
+  }
+  updateSimCollisionUI();
+}
 
 function clearCurrentScene() {
   state.sweepActive = false;
@@ -226,6 +429,9 @@ function clearCurrentScene() {
   state.selectedModelIdx = 0;
   if (state.telemetryClient) state.telemetryClient.disconnect();
   state.telemetryMappings = {};
+  releaseActiveJog();
+  simHud.loadControls([]);
+  renderSimAxesUI();
   resetMotionTrace();
 }
 
@@ -607,6 +813,14 @@ function runCollisionCheck() {
     state.sweepActive = false;
     document.getElementById("btnDemoSweep").textContent = "Play Sweep";
     showToast(`Sweep stopped: ${hits[0].labelA} ↔ ${hits[0].labelB}`, "warn");
+  }
+  if (
+    simHud.getMode() === "simulate" &&
+    simHud.isStopOnCollision() &&
+    hits.length > 0 &&
+    !simHud.getState().collided
+  ) {
+    simHud.handleCollisionHits(hits);
   }
   return hits;
 }
@@ -1488,6 +1702,9 @@ function refreshUI() {
     sel.appendChild(opt);
   });
   state.selectedModelIdx = 0;
+  simHud.loadControls(state.controls);
+  renderSimAxesUI();
+  updateMotionModeUI();
   renderEulerLab();
 }
 
@@ -1590,6 +1807,7 @@ document.getElementById("traceFileInput").addEventListener("change", async (e) =
 
 document.getElementById("btnTracePlay").addEventListener("click", () => {
   if (!state.motionTrace) return;
+  simHud.setMode("replay");
   if (state.motionCurrentMs >= state.motionTrace.endMs && !document.getElementById("chkTraceLoop").checked) {
     state.motionCurrentMs = state.motionTrace.startMs;
   }
@@ -1619,6 +1837,7 @@ document.getElementById("btnTelemetryConnect").addEventListener("click", () => {
     updateTelemetryStatus("disconnected");
     return;
   }
+  simHud.setMode("live");
   const url = document.getElementById("telemetryUrl").value;
   state.telemetryClient = createTelemetryClient({
     url,
@@ -1629,6 +1848,56 @@ document.getElementById("btnTelemetryConnect").addEventListener("click", () => {
     }
   });
   state.telemetryClient.connect();
+});
+
+// Motion HUD mode switchers and Simulate mode controls
+document.getElementById("btnModeSimulate").addEventListener("click", () => simHud.setMode("simulate"));
+document.getElementById("btnModeReplay").addEventListener("click", () => simHud.setMode("replay"));
+document.getElementById("btnModeLive").addEventListener("click", () => simHud.setMode("live"));
+
+document.getElementById("btnSimStopAll").addEventListener("click", () => {
+  releaseActiveJog();
+  simHud.stopAll();
+  updateSimCollisionUI();
+});
+
+document.getElementById("btnSimDemoCycle").addEventListener("click", () => {
+  if (simHud.getMode() !== "simulate") simHud.setMode("simulate");
+  const started = simHud.toggleDemoCycle();
+  if (!started && simHud.getState().collided) {
+    showToast("Clear collision before starting Demo Cycle", "warn");
+  }
+  updateSimCollisionUI();
+});
+
+document.getElementById("btnSimReset").addEventListener("click", () => {
+  releaseActiveJog();
+  simHud.clearCollisionAndReset({ resetPositions: true });
+  state.collisionDirty = true;
+  updateSimCollisionUI();
+});
+
+document.getElementById("btnSimClearCollision").addEventListener("click", () => {
+  releaseActiveJog();
+  simHud.clearCollisionAndReset({ resetPositions: true });
+  collisionManager.clearHighlights();
+  state.lastCollisions = [];
+  state.collisionDirty = true;
+  renderCollisionUI([]);
+  updateSimCollisionUI();
+});
+
+document.getElementById("chkSimStopOnCollision").addEventListener("change", (e) => {
+  simHud.setStopOnCollision(e.target.checked);
+});
+
+window.addEventListener("blur", releaseActiveJog);
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && simHud.getMode() === "simulate") {
+    releaseActiveJog();
+    simHud.stopAll();
+    updateSimCollisionUI();
+  }
 });
 
 const dropZone = document.getElementById("dropZone");
@@ -1754,15 +2023,19 @@ function animate(ts) {
   const dt = Math.min(0.05, (ts - lastTs) / 1000);
   lastTs = ts;
 
-  for (const c of state.controls) {
-    if (c.type === "bool_stroke" && typeof c.targetValue === "number") {
-      const diff = c.targetValue - c.value;
-      if (Math.abs(diff) > 0.1) {
-        const next = c.value + Math.sign(diff) * Math.min(Math.abs(diff), c.max * 2.2 * dt);
-        applyControlValue(c, next);
-        state.collisionDirty = true;
-        const lbl = document.getElementById("val_" + c.id);
-        if (lbl) lbl.textContent = `${next.toFixed(1)} ${c.unit}`;
+  if (simHud.getMode() === "simulate") {
+    simHud.step(dt);
+  } else {
+    for (const c of state.controls) {
+      if (c.type === "bool_stroke" && typeof c.targetValue === "number") {
+        const diff = c.targetValue - c.value;
+        if (Math.abs(diff) > 0.1) {
+          const next = c.value + Math.sign(diff) * Math.min(Math.abs(diff), c.max * 2.2 * dt);
+          applyControlValue(c, next);
+          state.collisionDirty = true;
+          const lbl = document.getElementById("val_" + c.id);
+          if (lbl) lbl.textContent = `${next.toFixed(1)} ${c.unit}`;
+        }
       }
     }
   }
