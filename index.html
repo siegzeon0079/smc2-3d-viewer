@@ -111,6 +111,14 @@
                 <input id="chkSimStopOnCollision" type="checkbox" checked />
                 Stop on BVH Collision
               </label>
+              <div class="sim-record-row">
+                <button id="btnSimRecord" type="button" class="btn btn-sm sim-record-btn" title="Record simulated axis motion">Record</button>
+                <span id="simRecBadge" class="sim-rec-badge mono" aria-live="polite">IDLE · 0 frames · 0.0s</span>
+              </div>
+              <div class="sim-export-row">
+                <button id="btnSimExportCsv" type="button" class="btn btn-sm" disabled>Export CSV</button>
+                <button id="btnSimExportJson" type="button" class="btn btn-sm" disabled>Export JSON</button>
+              </div>
               <div id="simAxesList" class="sim-axes-list"></div>
             </div>
 

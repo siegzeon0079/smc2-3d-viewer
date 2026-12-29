@@ -769,6 +769,48 @@ input[type="range"] {
   color: #ffe4e6;
 }
 
+.sim-record-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.sim-record-btn.recording {
+  background: #991b1b;
+  border-color: #ef4444;
+  color: #fee2e2;
+  font-weight: 700;
+}
+
+.sim-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  color: #94a3b8;
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.sim-rec-badge.recording {
+  border-color: #f43f5e;
+  color: #fda4af;
+  background: rgba(136, 19, 55, 0.28);
+}
+
+.sim-export-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .sim-axes-list {
   display: flex;
   flex-direction: column;
